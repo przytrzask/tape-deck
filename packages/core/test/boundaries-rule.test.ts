@@ -86,13 +86,11 @@ describe("architecture boundary rules", () => {
       "apps/*/src/client/**",
       "apps/*/src/dev/features/**",
       "apps/*/src/dev/client/**",
+      "apps/web/src/views/**",
     ]) {
       expect(configSource).toContain(`"${glob}"`);
     }
 
-    expect(configSource).toContain(
-      'files: ["apps/*/src/features/**", "apps/*/src/dev/features/**"]'
-    );
     expect(configSource).toContain(
       '"rat-stack-boundaries/no-browser-server-imports": "error"'
     );

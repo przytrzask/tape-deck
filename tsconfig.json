@@ -19,7 +19,12 @@
       }
     ]
   },
-  "include": ["*.config.ts", "scripts/*.ts", "tools/oxlint/**/*.ts"],
+  "include": [
+    "*.config.ts",
+    "scripts/*.ts",
+    "tools/oxlint/**/*.ts",
+    "e2e/**/*.ts"
+  ],
   "exclude": [
     "node_modules",
     "dist",

@@ -1,0 +1,32 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"],
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": [
+          "@effect/vitest",
+          "effect/http/FetchHttpClient",
+          "effect/reactivity/AsyncResult",
+          "effect/rpc/RpcClient",
+          "effect/rpc/RpcSerialization",
+          "effect/ui/Component",
+          "effect/ui/Query",
+          "effect/ui/UiSchema",
+          "effect/ui/html/BrowserHost",
+          "effect/ui/html/Html",
+          "effect/ui/html/testing/HtmlLocator",
+          "effect/ui/html/testing/HtmlScene",
+          "effect/ui/testing/Locator"
+        ]
+      }
+    ],
+    "allowImportingTsExtensions": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "noEmit": true,
+    "types": ["node", "vite/client"]
+  }
+}

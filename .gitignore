@@ -32,3 +32,4 @@ env.d.ts
 
 # Tape Deck local data when TAPEDECK_DATA_DIR points inside the repo
 .tapedeck/
+.e2e/

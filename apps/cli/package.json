@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "4.2.0",
+    "@tape-deck/web": "workspace:*",
     "@types/node": "24.19.4",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

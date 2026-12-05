@@ -64,13 +64,18 @@ export default defineConfig({
         "apps/*/src/client/**",
         "apps/*/src/dev/features/**",
         "apps/*/src/dev/client/**",
+        "apps/web/src/views/**",
       ],
       rules: {
         "rat-stack-boundaries/no-browser-server-imports": "error",
       },
     },
     {
-      files: ["apps/*/src/features/**", "apps/*/src/dev/features/**"],
+      files: [
+        "apps/*/src/features/**",
+        "apps/*/src/dev/features/**",
+        "apps/web/src/views/**",
+      ],
       rules: {
         "rat-stack-boundaries/no-feature-transport": "error",
       },
