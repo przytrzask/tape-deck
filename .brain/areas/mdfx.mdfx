@@ -1,0 +1,39 @@
+---
+title: "MDFX"
+description: "MDFX checks Markdown, alerts, and registered components before a host renders them."
+group: system
+terms:
+  - "mdfx"
+sources:
+  - url: https://github.com/joelhooks/mdfx/tree/1324c5614cf0ea35a318058e0ecc6260d713743e
+    title: "MDFX v0.3.5 compiler source and tests"
+    publisher: "GitHub joelhooks/mdfx"
+    note: "The grammar, parser, registry, markup emission, and migration contract."
+    accessed: "2026-11-28"
+---
+
+## What it does
+
+MDFX is Markdown with YAML frontmatter, GitHub-style alerts, and registered component tags. It checks component props against a [schema](/lore/schemas-define-the-boundary) before a host renders them. It can also emit ordinary Markdown for readers and agents.
+
+## The standard
+
+- Put each component tag on its own line, with at most three leading spaces and no tabs. Use quoted strings for props and Markdown for children.
+- Use a GitHub-style alert for a callout. The compiler puts the tone and body in a typed node.
+- Give a heading, paragraph, or list item a stable ID with a trailing `{#claim}` marker. The compiler keeps the ID on the block and removes the marker from rendered prose. A `Ref` accepts a Wiki target or the legacy page and ID pair. It can stand alone inside a list item or blockquote.
+- Put examples of tags and expressions in code spans or fences. The compiler does not run document scripts or expressions.
+- Read all diagnostics before publishing. Each names the file, line, column, and repair. Prop errors also name the schema path.
+- Converting a legacy file must preserve its content. The codemod wraps prose placeholders, escapes malformed alerts as ordinary quotes, and reports what still needs a hand edit. It leaves raw HTML alone.
+- A Svelte host must pair `remarkMdfx` with `rehypeMdfxEscape`. Run the latter after slug and table-of-contents plugins so they can still read ordinary prose and inline code.
+
+## How to check
+
+Existing MCP resource keys keep their `.svx` suffix. The keys identify published resources; the `.mdfx` path identifies the file to edit.
+
+Rat-stack pins the [built MDFX release](https://github.com/joelhooks/mdfx/tree/524f7e24ba7a14a65481ad31c24e14df3d59dba6). Each version bump pins a new release commit.
+
+- Run `pnpm --filter @rat-stack/site build` to compile the site corpus with that pin.
+- Run `pnpm --filter @rat-stack/site exec vitest run test/component-registry.test.ts test/reference-components.test.ts` to check the active registry and reader references.
+- Run `pnpm test` in the MDFX source repository to check the parser, codemod, source coordinates, and Svelte markup.
+
+This package runs at build time. The existing site generator still owns publication.
