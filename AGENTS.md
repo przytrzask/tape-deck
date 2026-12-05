@@ -23,7 +23,7 @@ Workspace `package.json` files declare the pinned stack. Keep dependencies exact
 - `@oxlint/plugins` `1.96.0` for the typed lint rules in `scripts/oxlint-plugin-*.ts` and the vendored [anti-slop](https://github.com/dmmulroy/anti-slop) rules in `tools/oxlint/anti-slop/`. The MIT rules from Landmines live in `tools/oxlint/landmines/`; `pnpm check:landmines` enforces exact, reasoned budget entries.
 - Oxlint `1.96.0` with Ultracite `8.3.2`, Oxfmt `0.81.0`, and Turborepo `2.11.13`
 - varlock `1.25.0`: declare every env var in `.env.schema`, never read `.env.local` directly, run `pnpm env:check` after schema edits
-- `@playwright/test` drives the e2e harness (`e2e.config.ts`, `pnpm e2e`) against a running `tapedeck serve`.
+- The [e2e](https://e2e.com) runner `e2e` `0.26.1` with `@e2e-dev/web` `0.17.2` drives the end-to-end harness: `e2e.config.ts` starts `tapedeck serve` on a free port with a fresh data folder, and `pnpm e2e` runs `e2e/*.e2e.ts`. Its MCP server can open a live session on the same config.
 
 The base Effect plugin owns diagnostic severity. Child configs may add exact `allowedUnstableApis` only for modules warned about in that scope.
 
@@ -54,7 +54,7 @@ Later phases add `packages/engine` (browser-only WebGL2 engine) and `packages/me
 - **`pnpm test`**: Build and run the Vitest suite once
 - **`pnpm build`**: Compile package outputs, including the `apps/web` Vite build
 - **`pnpm cli <args>`**: Build and run the `tapedeck` CLI, for example `pnpm cli serve`
-- **`pnpm e2e`**: Build, start `tapedeck serve` on a free port with a temp data folder, and run the Playwright specs in `e2e/`
+- **`pnpm e2e`**: Build, start `tapedeck serve` on a free port with a fresh data folder under `.e2e/data/`, and run `e2e/*.e2e.ts`
 - **`pnpm typecheck`** / **`pnpm typecheck:fast`** / **`pnpm typecheck:tsc`**: strict effect-tsrs / fast tsrs / patched tsc
 - **`pnpm bump:checkers`**: Bump both checker pins and run parity; never commits
 - **`pnpm vendor:agent-sources`**: Shallow-clone Effect and effect-solutions source mirrors into `.agent_sources/`
@@ -65,7 +65,7 @@ Run `pnpm fix` only when you intend to rewrite files. Finish with `pnpm turbo ru
 
 ## Configuration
 
-`.env.schema` declares `TAPEDECK_FOOTAGE_DIR`, `TAPEDECK_ASSETS_DIR`, `TAPEDECK_DATA_DIR`, `TAPEDECK_HOST` (default `127.0.0.1`) and `TAPEDECK_PORT` (default `5177`). `TapeDeckConfig` in `packages/core/src/config.ts` reads them through Effect `Config`; tests use `TapeDeckConfig.configLayer`.
+`.env.schema` declares `TAPEDECK_FOOTAGE_DIR`, `TAPEDECK_ASSETS_DIR`, `TAPEDECK_DATA_DIR`, `TAPEDECK_HOST` (default `127.0.0.1`) and `TAPEDECK_PORT` (default `5177`). `TapeDeckConfig` in `packages/core/src/config.ts` reads them through Effect `Config`; tests use `TapeDeckConfig.configLayer`. `TAPEDECK_DATA_DIR` is required by every command that touches projects; the footage and asset folders are optional until the phases that read them. `pnpm cli` runs through `varlock run`, so `.env.local` applies.
 
 ## Fence (cheating is uncomfortable)
 
