@@ -101,6 +101,53 @@ describe("architecture boundary rules", () => {
     );
   });
 
+  lintTest(
+    "keeps packages/domain free of Node built-ins and host packages",
+    (fixture) => {
+      for (const source of [
+        'import { readFileSync } from "node:fs";\n\nexport const read = readFileSync;\n',
+        'import path from "path";\n\nexport const join = path.join;\n',
+        'import { listProjects } from "@tape-deck/core";\n\nexport const list = listProjects;\n',
+        'import { toRpc } from "@tape-deck/capability";\n\nexport const rpc = toRpc;\n',
+        'export { sortBy } from "lodash";\n',
+        'const loader = () => import("node:child_process");\n\nexport const load = loader;\n',
+      ]) {
+        fixture("packages/domain/src", source).rejects(
+          "Domain code runs in the browser, the host and tests"
+        );
+      }
+
+      for (const source of [
+        'import { Schema } from "effect";\n\nexport const Name = Schema.String;\n',
+        'import { Option } from "effect/Option";\n\nexport const none = Option.none;\n',
+        'import { defineContract } from "@tape-deck/capability/contract";\n\nexport const define = defineContract;\n',
+        'import { ProjectId } from "./ids.js";\n\nexport const Id = ProjectId;\n',
+      ]) {
+        fixture("packages/domain/src", source).passes();
+      }
+    }
+  );
+
+  lintTest(
+    "keeps Node built-ins and host packages out of the web app",
+    (fixture) => {
+      for (const source of [
+        'import { readFileSync } from "node:fs";\n\nexport const read = readFileSync;\n',
+        'import { listProjects } from "@tape-deck/core";\n\nexport const list = listProjects;\n',
+        'import { probe } from "@tape-deck/media";\n\nexport const run = probe;\n',
+      ]) {
+        fixture("apps/web/src/views", source).rejects(
+          "The browser bundle cannot load Node built-ins or host packages"
+        );
+      }
+
+      fixture(
+        "apps/web/src/client",
+        'import { contracts } from "@tape-deck/domain/contracts";\n\nexport const all = contracts;\n'
+      ).passes();
+    }
+  );
+
   lintTest("blocks package imports from application code", (fixture) => {
     const result = fixture(
       "packages/core/test",
@@ -226,7 +273,7 @@ describe("architecture boundary rules", () => {
       (fixture) => {
         const result = fixture(
           area,
-          'import * as contracts from "@tape-deck/core/contracts";\nimport { toRpcGroup } from "@tape-deck/capability/rpc-group";\n\nexport const browserContract = { contracts, toRpcGroup };\n'
+          'import * as contracts from "@tape-deck/domain/contracts";\nimport { toRpcGroup } from "@tape-deck/capability/rpc-group";\n\nexport const browserContract = { contracts, toRpcGroup };\n'
         );
 
         result.passes();
@@ -239,7 +286,7 @@ describe("architecture boundary rules", () => {
     (fixture) => {
       const result = fixture(
         "apps/cli/src/client",
-        'import * as contracts from "@sample/core/contracts";\nimport { toRpcGroup } from "@sample/capability/rpc-group";\n\nexport const browserContract = { contracts, toRpcGroup };\n'
+        'import * as contracts from "@sample/domain/contracts";\nimport { toRpcGroup } from "@sample/capability/rpc-group";\n\nexport const browserContract = { contracts, toRpcGroup };\n'
       );
 
       result.passes();
@@ -649,12 +696,12 @@ describe("architecture boundary rules", () => {
 
     const contracts = fixture(
       "apps/web/src/dev/client",
-      'import { inspectFileContract } from "@tape-deck/core/contracts";\n\nexport const contract = inspectFileContract;\n'
+      'import { listProjectsContract } from "@tape-deck/domain/contracts";\n\nexport const contract = listProjectsContract;\n'
     );
 
     const server = fixture(
       "apps/web/src/dev/client",
-      'import { inspectFile } from "@tape-deck/core";\n\nexport const handler = inspectFile;\n'
+      'import { listProjects } from "@tape-deck/core";\n\nexport const handler = listProjects;\n'
     );
 
     overlay.passes();

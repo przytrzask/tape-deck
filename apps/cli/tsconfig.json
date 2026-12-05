@@ -21,10 +21,15 @@
           "effect/http-api/HttpApiScalar",
           "effect/http/FetchHttpClient",
           "effect/http/HttpClient",
+          "effect/http/HttpClientError",
           "effect/http/HttpClientRequest",
           "effect/http/HttpClientResponse",
           "effect/http/HttpRouter",
-          "effect/http/HttpServer"
+          "effect/http/HttpServer",
+          "effect/http/HttpStaticServer",
+          "effect/rpc/RpcClient",
+          "effect/rpc/RpcSerialization",
+          "effect/rpc/RpcServer"
         ]
       }
     ]

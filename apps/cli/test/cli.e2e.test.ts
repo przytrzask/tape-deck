@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off asyncFunction:off newPromise:off globalTimers:off -- Black-box tests of the built binary: they spawn dist/cli.js as a child process and assert on stdout, stderr, and exit codes. Node built-ins and a Promise-based stdio conversation are the right tools at that boundary, so the Effect-native diagnostics are off here.
 import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";
@@ -11,7 +13,9 @@ const repoRoot = path.resolve(cliDir, "../..");
 
 const cliPath = path.join(cliDir, "dist", "cli.js");
 
-const readmePath = path.join(repoRoot, "README.md");
+const dataDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tapedeck-cli-")));
+
+const env = { ...process.env, TAPEDECK_DATA_DIR: dataDir };
 
 const decodeOpenApi = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -51,6 +55,7 @@ const runCli = (arguments_: readonly string[]) =>
   spawnSync(process.execPath, [cliPath, ...arguments_], {
     cwd: repoRoot,
     encoding: "utf-8",
+    env,
   });
 
 const mcpConversation = async (
@@ -60,6 +65,7 @@ const mcpConversation = async (
   await new Promise<(typeof JsonRpcResponse.Type)[]>((resolve, reject) => {
     const child = spawn(process.execPath, [cliPath, "mcp"], {
       cwd: repoRoot,
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -109,44 +115,36 @@ describe("built CLI", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("USAGE");
-    expect(result.stdout).not.toContain("registerInterest");
 
-    for (const name of ["stats", "openapi", "serve", "mcp"]) {
+    for (const name of ["listProjects", "openapi", "serve", "mcp"]) {
       expect(result.stdout).toContain(name);
     }
   });
 
-  it("prints human-readable stats without --json", () => {
-    const result = runCli(["stats", readmePath]);
+  it("runs listProjects as a command against the data folder", () => {
+    const result = runCli(["listProjects"]);
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain(readmePath);
-    expect(result.stdout).toMatch(/words:\s+\d+/u);
+    expect(JSON.parse(result.stdout)).toEqual([]);
   });
 
-  it("prints JSON stats and exits cleanly", () => {
-    const result = runCli(["stats", readmePath, "--json"]);
+  it("names the missing data folder setting", () => {
+    const result = spawnSync(process.execPath, [cliPath, "listProjects"], {
+      cwd: repoRoot,
+      encoding: "utf-8",
+      env: { ...process.env, TAPEDECK_DATA_DIR: "" },
+    });
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`"path": "${readmePath}"`);
-    expect(result.stdout).toMatch(/"words": \d+/u);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain("TAPEDECK_DATA_DIR");
   });
 
-  it("reports the typed failure and exits one for a missing file", () => {
-    const result = runCli(["stats", "this-file-does-not-exist.txt"]);
-
-    expect(result.status).toBe(1);
-    expect(`${result.stdout}${result.stderr}`).toContain(
-      "Could not read this-file-does-not-exist.txt"
-    );
-  });
-
-  it("prints an OpenAPI document with one path per capability", () => {
+  it("prints an OpenAPI document with one /api path per contract", () => {
     const result = runCli(["openapi"]);
 
     expect(result.status).toBe(0);
     const document = decodeOpenApi(result.stdout);
-    expect(document.paths["/inspectFile"]?.post).toBeDefined();
+    expect(document.paths["/api/listProjects"]?.post).toBeDefined();
   });
 });
 
@@ -172,7 +170,7 @@ describe("built MCP server", () => {
     const result = decodeToolsList(listing?.result);
 
     const tool = result.tools.find(
-      (candidate) => candidate.name === "inspectFile"
+      (candidate) => candidate.name === "listProjects"
     );
 
     expect(tool).toBeDefined();

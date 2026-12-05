@@ -52,8 +52,7 @@ const surfaceConstructorNames = new Set([
 const browserContractModules = new Set([
   "packages/capability/rpc-group",
   "packages/capability/web-mcp",
-  "packages/core/contracts",
-  "packages/devtools/contracts",
+  "packages/domain/contracts",
 ]);
 
 const workspacePath = (filename: string) => {
@@ -169,6 +168,38 @@ const normalizeWorkspacePath = (
   return null;
 };
 
+const reportTapeDeckLayer = (
+  context: RuleContext,
+  filename: string,
+  node: ESTree.Node,
+  specifier: string,
+  target: string | null
+) => {
+  if (isWithin(filename, "packages/domain/src")) {
+    const allowed =
+      /^effect(?:\/|$)/u.test(specifier) ||
+      specifier === "@tape-deck/capability/contract" ||
+      (specifier.startsWith(".") &&
+        target !== null &&
+        isWithin(target, "packages/domain/src"));
+
+    if (!allowed) {
+      context.report({ data: { specifier }, messageId: "domainPure", node });
+    }
+  }
+
+  if (
+    isWithin(filename, "apps/web/src") &&
+    (isBuiltin(specifier) ||
+      /^@tape-deck\/(?:core|media)(?:\/|$)/u.test(specifier) ||
+      (target !== null &&
+        (isWithin(target, "packages/core") ||
+          isWithin(target, "packages/media"))))
+  ) {
+    context.report({ data: { specifier }, messageId: "webHost", node });
+  }
+};
+
 const importModule = (
   context: RuleContext,
   filename: string,
@@ -176,6 +207,8 @@ const importModule = (
   specifier: string
 ) => {
   const target = normalizeWorkspacePath(filename, specifier);
+
+  reportTapeDeckLayer(context, filename, node, specifier, target);
 
   if (
     target !== null &&
@@ -906,6 +939,10 @@ const noCrossLayerImports = defineRule({
         "Keep package, capability, and infrastructure imports inside their owning layers.",
     },
     messages: {
+      domainPure:
+        "packages/domain imports {{specifier}}. Domain code runs in the browser, the host and tests, so it may import only `effect`, `@tape-deck/capability/contract` and its own modules. Fix: move host work into `packages/core` and pass the result in, or keep the type in `packages/domain`.",
+      webHost:
+        "apps/web imports {{specifier}}. The browser bundle cannot load Node built-ins or host packages (core, media). Fix: call the matching contract through the RPC client in `apps/web/src/client/rpc.ts`.",
       capabilityDomain:
         "packages/capability cannot import packages/core domain code. Core depends on capability, so this import makes a cycle. Fix: move the shared type into `packages/capability`, or pass the value in as a parameter.",
       eventsBasinOwner:
@@ -913,7 +950,7 @@ const noCrossLayerImports = defineRule({
       eventsSeam:
         "This module reaches the events cartridge directly. Removing the cartridge must stay a one-line change. Fix: import from `apps/site/src/events.ts`, the only file that may import `@tape-deck/events/site`.",
       infraOwner:
-        "This module imports Stack wiring from apps/infra. The Stack owns its wiring, and outside imports braid deploy code into runtime code. Fix: import the capability or service contract the Stack provides, for example from `@tape-deck/core/contracts`.",
+        "This module imports Stack wiring from apps/infra. The Stack owns its wiring, and outside imports braid deploy code into runtime code. Fix: import the capability or service contract the Stack provides, for example from `@tape-deck/domain/contracts`.",
       packageApp:
         "Packages cannot import application code. Dependencies run from apps to packages, so this import makes a cycle. Fix: move the shared code into a package under `packages/`, or have the app pass it in.",
     },
@@ -941,7 +978,8 @@ const noCoreAdapters = defineRule({
       const domainModule =
         target !== null &&
         (isWithin(target, "packages/core") ||
-          isWithin(target, "packages/capability"));
+          isWithin(target, "packages/capability") ||
+          isWithin(target, "packages/domain"));
 
       const domainLibrary = /^(?:effect|xstate|@xstate\/effect)(?:\/|$)/u.test(
         specifier
@@ -1006,7 +1044,7 @@ const noBrowserServerImports = defineRule({
     },
     messages: {
       capabilityImport:
-        "Feature and client modules can import only browser-safe contract entry points. Capability handlers and domain implementation would ship server code to the browser. Fix: import from `@tape-deck/core/contracts`, `@tape-deck/capability/rpc-group`, or `@tape-deck/capability/web-mcp`, and reach the handler through the `RpcClient`.",
+        "Feature and client modules can import only browser-safe contract entry points. Capability handlers and domain implementation would ship server code to the browser. Fix: import from `@tape-deck/domain/contracts`, `@tape-deck/capability/rpc-group`, or `@tape-deck/capability/web-mcp`, and reach the handler through the `RpcClient`.",
       serverImport:
         "Feature and client modules cannot import Node, Alchemy, Worker, infra, or server-only modules. The browser bundle would fail to build or leak server code. Fix: put the work behind a capability and call it from a named `Command.define` in `apps/web/src/client`.",
     },

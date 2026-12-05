@@ -12,7 +12,7 @@
     "check:landmines": "node packages/core/scripts/check-landmines.ts",
     "check:release-age-exclusions": "node scripts/check-release-age-exclusions.ts",
     "check:turbo-inputs": "node --test scripts/turbo-inputs.test.ts && node scripts/turbo-inputs.ts",
-    "cli": "turbo run build --filter=@tape-deck/cli && node apps/cli/dist/cli.js",
+    "cli": "turbo run build --filter=@tape-deck/cli && varlock run -- node apps/cli/dist/cli.js",
     "env:check": "varlock load",
     "fix": "ultracite fix && oxfmt .",
     "lint": "ultracite check && oxfmt --check .",

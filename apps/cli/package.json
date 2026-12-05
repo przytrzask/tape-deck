@@ -21,6 +21,7 @@
     "@effect/platform-node": "4.2.0",
     "@tape-deck/capability": "workspace:*",
     "@tape-deck/core": "workspace:*",
+    "@tape-deck/domain": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {
