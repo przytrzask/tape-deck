@@ -8,6 +8,7 @@ import {
   mkdirSync,
   os,
   path,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "./turbo-inputs-io.ts";
@@ -24,7 +25,9 @@ const audit = (...args: Parameters<typeof inspectAudit>) => {
 };
 
 const fixture = () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "turbo-inputs-"));
+  const root = realpathSync(
+    mkdtempSync(path.join(os.tmpdir(), "turbo-inputs-"))
+  );
 
   const files = {
     "tsconfig.json": JSON.stringify({

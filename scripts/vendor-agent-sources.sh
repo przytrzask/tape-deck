@@ -74,7 +74,7 @@ if ! git ls-remote --exit-code --refs https://github.com/statelyai/xstate.git "r
   echo "Cannot resolve required ${XSTATE_EFFECT_REF}; refusing an unverified bridge source." >&2
   exit 1
 fi
-ALCHEMY_VERSION="$(pin apps/infra/package.json alchemy)"
+ALCHEMY_VERSION="$(pin apps/site/package.json alchemy)"
 BETTER_AUTH_VERSION="$(pin packages/auth/package.json better-auth)"
 
 clone_source Effect-TS effect https://github.com/Effect-TS/effect.git "effect@${EFFECT_VERSION}" \
@@ -91,7 +91,7 @@ if [[ "$SOURCE_XSTATE_VERSION" != "$XSTATE_VERSION" || "$SOURCE_XSTATE_EFFECT_VE
   exit 1
 fi
 clone_source alchemy-run alchemy https://github.com/alchemy-run/alchemy.git "v${ALCHEMY_VERSION}" \
-  "Alchemy IaC matching apps/infra alchemy@${ALCHEMY_VERSION}. Read alchemy/src/cloudflare/."
+  "Alchemy IaC matching apps/site alchemy@${ALCHEMY_VERSION}. Read alchemy/src/cloudflare/."
 clone_source better-auth better-auth https://github.com/better-auth/better-auth.git "v${BETTER_AUTH_VERSION}" \
   "Better Auth matching packages/auth better-auth@${BETTER_AUTH_VERSION}; Alchemy's wrapper lives in alchemy-run/alchemy packages/better-auth."
 

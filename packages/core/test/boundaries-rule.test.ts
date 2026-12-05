@@ -28,42 +28,6 @@ describe("architecture boundary rules", () => {
   });
 
   lintTest(
-    "keeps code-snippets and Shiki out of runtime import graphs",
-    (fixture) => {
-      for (const source of [
-        'import { prepareCode } from "@rat-stack/code-snippets";',
-        'const engine = import("shiki");',
-        'export * from "@rat-stack/code-snippets/shiki";',
-      ]) {
-        fixture("apps/site/src", source).rejects(
-          "Code snippets and Shiki are build-only"
-        );
-        fixture("apps/site/scripts", source).passes();
-      }
-
-      fixture(
-        "packages/code-snippets/src",
-        'import { createHighlighter } from "shiki";'
-      ).rejects("Code-snippets core cannot import Shiki");
-    }
-  );
-
-  lintTest(
-    "keeps the OG cartridge and its engines in build scripts",
-    (fixture) => {
-      for (const source of [
-        'export * from "@rat-stack/og/coverage";',
-        'const renderer = import("@rat-stack/og");',
-        'import satori from "satori";',
-        'import { Resvg } from "@resvg/resvg-js";',
-      ]) {
-        fixture("apps/site/src", source).rejects("OG rendering is build-only");
-        fixture("apps/site/scripts", source).passes();
-      }
-    }
-  );
-
-  lintTest(
     "keeps clients and vendor adapters out of core through every import form",
     (fixture) => {
       const sources = [
@@ -135,49 +99,6 @@ describe("architecture boundary rules", () => {
     expect(configSource).toContain(
       '"rat-stack-boundaries/no-feature-transport": "error"'
     );
-  });
-
-  lintTest(
-    "keeps shared Basin infrastructure independent of the events cartridge",
-    (fixture) => {
-      for (const source of [
-        'import { basinStream } from "@rat-stack/events/basin";',
-        'export { icebergSink } from "@rat-stack/events/basin";',
-        'type Maintenance = import("@rat-stack/events/basin").CatalogMaintenance;',
-        'const basin = require("@rat-stack/events/basin");',
-        'import { basinStream } from "../../../events/src/basin.js";',
-      ]) {
-        fixture("packages/intake-live/src", source).rejects(
-          "This imports shared Basin infrastructure from the events cartridge."
-        );
-        fixture("packages/events/src", source).passes();
-      }
-
-      fixture(
-        "packages/intake-live/src",
-        'import { basinStream } from "@rat-stack/basin";'
-      ).passes();
-    }
-  );
-
-  lintTest("lets only the site seam import the events cartridge", (fixture) => {
-    for (const source of [
-      'import { events } from "@rat-stack/events/site";',
-      'import { withEventCapture } from "@rat-stack/events";',
-      'export { memoryEvents } from "@rat-stack/events/site";',
-    ]) {
-      for (const area of [
-        "apps/site/src",
-        "apps/site/test",
-        "packages/intake-live/src",
-      ]) {
-        fixture(area, source).rejects(
-          "This module reaches the events cartridge directly."
-        );
-      }
-
-      fixture("packages/events/test", source).passes();
-    }
   });
 
   lintTest("blocks package imports from application code", (fixture) => {
@@ -260,7 +181,7 @@ describe("architecture boundary rules", () => {
     ["Cloudflare Workers", "cloudflare:workers"],
     ["server-only packages", "server-only"],
     ["server-marked modules", "./database.server.js"],
-    ["infra app modules", "@rat-stack/infra"],
+    ["infra app modules", "../../../../infra/alchemy.run.ts"],
   ]) {
     lintTest(`blocks ${name} imports in feature modules`, (fixture) => {
       const result = fixture(
@@ -709,81 +630,6 @@ describe("architecture boundary rules", () => {
   );
 
   lintTest(
-    "keeps devtools and test people out of production code",
-    (fixture) => {
-      const worker = fixture(
-        "apps/web/src/server",
-        'import { devtools } from "@rat-stack/devtools";\n\nexport const tools = devtools;\n'
-      );
-
-      const testPeople = fixture(
-        "apps/site/src",
-        'import { ratTestPerson } from "@rat-stack/auth/devtools";\n\nexport const person = ratTestPerson;\n'
-      );
-
-      worker.rejects("Devtools and test people");
-      testPeople.rejects("Devtools and test people");
-    }
-  );
-
-  lintTest(
-    "blocks devtools through require, distribution paths, and production test folders",
-    (fixture) => {
-      const required = fixture(
-        "apps/web/src/server",
-        'export const tools = require("@rat-stack/devtools");\n'
-      );
-
-      const authDistribution = fixture(
-        "apps/web/src/server",
-        'import { ratTestPerson } from "@rat-stack/auth/dist/devtools.js";\nexport const person = ratTestPerson;\n'
-      );
-
-      const sourceTest = fixture(
-        "apps/web/src/test",
-        'import { devtools } from "@rat-stack/devtools";\nexport const tool = devtools;\n'
-      );
-
-      const authBarrel = fixture(
-        "packages/auth/src",
-        'export { ratTestPerson } from "@rat-stack/auth/devtools";\n'
-      );
-
-      const typeImport = fixture(
-        "apps/web/src/server",
-        'type Devtools = import("@rat-stack/devtools").Devtools;\nexport type Tools = Devtools;\n'
-      );
-
-      required.rejects("Devtools and test people");
-      authDistribution.rejects("Devtools and test people");
-      sourceTest.rejects("Devtools and test people");
-      authBarrel.rejects("Devtools and test people");
-      typeImport.rejects("Devtools and test people");
-    }
-  );
-
-  lintTest("allows devtools in a dev folder, the CLI, and tests", (fixture) => {
-    const dev = fixture(
-      "apps/web/src/dev",
-      'import { ratTestPerson, runAsPerson } from "@rat-stack/auth/devtools";\nimport { devtools } from "@rat-stack/devtools";\n\nexport const wiring = { devtools, ratTestPerson, runAsPerson };\n'
-    );
-
-    const cli = fixture(
-      "apps/cli/src",
-      'import { devtools } from "@rat-stack/devtools";\n\nexport const tools = devtools;\n'
-    );
-
-    const test = fixture(
-      "apps/web/test",
-      'import { devtools } from "@rat-stack/devtools";\n\nexport const tools = devtools;\n'
-    );
-
-    dev.passes();
-    cli.passes();
-    test.passes();
-  });
-
-  lintTest(
     "keeps production code from importing an app's dev folder",
     (fixture) => {
       const result = fixture(
@@ -803,12 +649,12 @@ describe("architecture boundary rules", () => {
 
     const contracts = fixture(
       "apps/web/src/dev/client",
-      'import { devtoolsContracts } from "@rat-stack/devtools/contracts";\n\nexport const contracts = devtoolsContracts;\n'
+      'import { inspectFileContract } from "@rat-stack/core/contracts";\n\nexport const contract = inspectFileContract;\n'
     );
 
     const server = fixture(
       "apps/web/src/dev/client",
-      'import { devtools } from "@rat-stack/devtools";\n\nexport const tools = devtools;\n'
+      'import { inspectFile } from "@rat-stack/core";\n\nexport const handler = inspectFile;\n'
     );
 
     overlay.passes();

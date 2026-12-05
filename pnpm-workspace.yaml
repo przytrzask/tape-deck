@@ -1,17 +1,11 @@
 verifyDepsBeforeRun: error
 
-overrides:
-  kysely: 0.29.9
-
 packages:
   - "apps/*"
   - "packages/*"
 
 allowBuilds:
-  alchemy-turbo-cache@https://codeload.github.com/joelhooks/alchemy-turbo-cache/tar.gz/f7991f6e2693ce5b39fcafd1322f0b70caacb4b8: true
-  "@google/genai": true
   esbuild: true
   lefthook: true
-  msgpackr-extract: true
+  "@google/genai": true
   protobufjs: true
-  workerd: true

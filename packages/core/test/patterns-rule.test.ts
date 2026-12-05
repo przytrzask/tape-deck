@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- These tests create temporary source fixtures and run the real oxlint binary against them.
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -538,24 +538,6 @@ describe("rat-stack pattern rules", () => {
       runtime.passes();
     }
   );
-
-  lintTest("accepts every learn card snippet in the repo", (fixture) => {
-    const directory = path.join(repoRoot, ".brain/data/learn-cards");
-
-    const snippets = readdirSync(directory).filter((file) =>
-      file.endsWith(".ts")
-    );
-
-    for (const file of snippets) {
-      const result = fixture(
-        ".brain/data/learn-cards",
-        readFileSync(path.join(directory, file), "utf-8"),
-        file
-      );
-
-      result.excludes("rat-stack-patterns(learn-snippet-idiom)");
-    }
-  });
 
   lintTest("flags an Effect-backed actor that is never watched", (fixture) => {
     const result = fixture(
