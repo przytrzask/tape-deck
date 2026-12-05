@@ -1,8 +1,8 @@
 {
-  "name": "rat-stack",
+  "name": "tape-deck",
   "version": "0.1.0",
   "private": true,
-  "description": "Agentic TypeScript scaffold: Effect 4, XState 6 with @xstate/effect, Alchemy infra, varlock config, and a lint/typecheck fence that makes cheating uncomfortable.",
+  "description": "Tape Deck: a live VHS effects rack for holiday films, driven from the browser and from MCP.",
   "license": "MIT",
   "type": "module",
   "scripts": {

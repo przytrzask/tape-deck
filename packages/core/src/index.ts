@@ -9,12 +9,6 @@ export { inspectFileContract } from "./contracts.js";
 export { capabilities, inspectFile } from "./inspect-file.js";
 
 export {
-  inspectMachine,
-  runInspectMachine,
-  type InspectOutcome,
-} from "./inspect-machine.js";
-
-export {
   FileStatsError,
   FileStatsSchema,
   formatFileStats,
