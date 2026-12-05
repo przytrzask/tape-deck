@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off asyncFunction:off newPromise:off globalTimers:off -- Black-box tests of the built binary: they spawn dist/cli.js as a child process and assert on stdout, stderr, and exit codes. Node built-ins and a Promise-based stdio conversation are the right tools at that boundary, so the Effect-native diagnostics are off here.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -137,6 +138,32 @@ describe("built CLI", () => {
 
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain("TAPEDECK_DATA_DIR");
+  });
+
+  it("names the busy port and how to free it when serve cannot listen", async () => {
+    const blocker = createServer();
+    // oxlint-disable-next-line promise/avoid-new -- node:net reports listen through a callback.
+    await new Promise<void>((resolve) => {
+      blocker.listen(0, "127.0.0.1", resolve);
+    });
+
+    const { port } = Schema.decodeUnknownSync(
+      Schema.Struct({ port: Schema.Int })
+    )(blocker.address());
+
+    const result = spawnSync(process.execPath, [cliPath, "serve"], {
+      cwd: repoRoot,
+      encoding: "utf-8",
+      env: { ...env, TAPEDECK_HOST: "127.0.0.1", TAPEDECK_PORT: String(port) },
+    });
+
+    blocker.close();
+
+    const output = `${result.stdout}${result.stderr}`;
+
+    expect(result.status).not.toBe(0);
+    expect(output).toContain(`Could not listen on 127.0.0.1:${port}`);
+    expect(output).toContain("Fix:");
   });
 
   it("prints an OpenAPI document with one /api path per contract", () => {

@@ -3,6 +3,7 @@ import { TapeDeckConfig } from "@tape-deck/core";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 
+import { ServeFailed } from "./serve-failed.js";
 import { capabilities, http, mcpServer, webServer } from "./surfaces.js";
 import { VERSION } from "./version.js";
 
@@ -17,7 +18,17 @@ const openapiCommand = Command.make("openapi", {}, () =>
 ).pipe(Command.withDescription("Print the OpenAPI document for /api"));
 
 const serveCommand = Command.make("serve", {}, () =>
-  Layer.launch(webServer)
+  Effect.gen(function* serve() {
+    const { host, port } = yield* TapeDeckConfig;
+
+    return yield* Layer.launch(webServer).pipe(
+      Effect.catchTag("ServeError", (failure) =>
+        Effect.fail(
+          new ServeFailed({ host, port, reason: String(failure.cause) })
+        )
+      )
+    );
+  })
 ).pipe(
   Command.withDescription(
     "Serve the web app, /rpc, /api/*, /openapi.json, /docs and MCP at /mcp on TAPEDECK_HOST:TAPEDECK_PORT until interrupted"
