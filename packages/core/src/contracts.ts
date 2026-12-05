@@ -1,4 +1,4 @@
-import { defineContract } from "@rat-stack/capability/contract";
+import { defineContract } from "@tape-deck/capability/contract";
 import { Schema } from "effect";
 
 import { FileStatsError, FileStatsSchema } from "./stats.js";

@@ -257,10 +257,10 @@ importers:
       '@effect/platform-node':
         specifier: 4.2.0
         version: 4.2.0(effect@4.2.0)(redis@6.2.1)
-      '@rat-stack/capability':
+      '@tape-deck/capability':
         specifier: workspace:*
         version: link:../../packages/capability
-      '@rat-stack/core':
+      '@tape-deck/core':
         specifier: workspace:*
         version: link:../../packages/core
       effect:
@@ -307,7 +307,7 @@ importers:
       '@effect/platform-node':
         specifier: 4.2.0
         version: 4.2.0(effect@4.2.0)(redis@6.2.1)
-      '@rat-stack/capability':
+      '@tape-deck/capability':
         specifier: workspace:*
         version: link:../capability
       effect:

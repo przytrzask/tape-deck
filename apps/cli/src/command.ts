@@ -1,5 +1,5 @@
-import { toCommand } from "@rat-stack/capability";
-import { formatFileStats, inspectFile } from "@rat-stack/core";
+import { toCommand } from "@tape-deck/capability";
+import { formatFileStats, inspectFile } from "@tape-deck/core";
 import { Console, Effect, Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 
@@ -42,7 +42,7 @@ const mcpCommand = Command.make("mcp", {}, () =>
   Command.withDescription("Serve the capabilities as an MCP server over stdio")
 );
 
-export const rootCommand = Command.make("rat-stack").pipe(
+export const rootCommand = Command.make("tapedeck").pipe(
   Command.withDescription("Agent-first file inspection: CLI, REST, and MCP"),
   Command.withSubcommands([
     ...capabilityCommands,

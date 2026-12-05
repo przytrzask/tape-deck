@@ -1,4 +1,4 @@
-import { implement } from "@rat-stack/capability/implement";
+import { implement } from "@tape-deck/capability/implement";
 import { Effect } from "effect";
 
 import { inspectFileContract } from "./contracts.js";

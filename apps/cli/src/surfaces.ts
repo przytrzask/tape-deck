@@ -2,8 +2,8 @@
 import { createServer } from "node:http";
 
 import { NodeHttpServer } from "@effect/platform-node";
-import { toHttpApi, toToolkit } from "@rat-stack/capability";
-import { capabilities as coreCapabilities } from "@rat-stack/core";
+import { toHttpApi, toToolkit } from "@tape-deck/capability";
+import { capabilities as coreCapabilities } from "@tape-deck/core";
 import { Layer, Logger } from "effect";
 import { McpServer } from "effect/ai";
 import { HttpRouter } from "effect/http";
@@ -14,7 +14,7 @@ import { VERSION } from "./version.js";
 
 export const capabilities = [...coreCapabilities] as const;
 
-export const http = toHttpApi("RatStack", capabilities);
+export const http = toHttpApi("TapeDeck", capabilities);
 
 export const tools = toToolkit(capabilities);
 
@@ -34,7 +34,7 @@ export const webServer = (port: number) =>
   HttpRouter.serve(routes).pipe(Layer.provide(serverLayer(port)));
 
 const stdio = McpServer.layerStdio({
-  name: "rat-stack",
+  name: "tape-deck",
   protocols: mcpProtocols,
   version: VERSION,
 });

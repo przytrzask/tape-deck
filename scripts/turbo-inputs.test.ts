@@ -767,7 +767,7 @@ await test("cold generated source imports require the declared producer even wit
   );
 
   const producer = {
-    taskId: "@rat-stack/site#generate",
+    taskId: "@tape-deck/site#generate",
     directory: "apps/site",
     command: "<NONEXISTENT>",
     dependencies: [],

@@ -12,7 +12,7 @@
     "check:landmines": "node packages/core/scripts/check-landmines.ts",
     "check:release-age-exclusions": "node scripts/check-release-age-exclusions.ts",
     "check:turbo-inputs": "node --test scripts/turbo-inputs.test.ts && node scripts/turbo-inputs.ts",
-    "cli": "turbo run build --filter=@rat-stack/cli && node apps/cli/dist/cli.js",
+    "cli": "turbo run build --filter=@tape-deck/cli && node apps/cli/dist/cli.js",
     "env:check": "varlock load",
     "fix": "ultracite fix && oxfmt .",
     "lint": "ultracite check && oxfmt --check .",
@@ -29,7 +29,7 @@
     "typecheck:tsc-scripts": "tsc --noEmit -p tsconfig.json",
     "typecheck:fast": "turbo run typecheck:fast typecheck:fast-scripts",
     "typecheck:fast-scripts": "tsrs --noEmit -p tsconfig.json",
-    "typecheck:parity": "pnpm --filter @rat-stack/core typecheck:parity",
+    "typecheck:parity": "pnpm --filter @tape-deck/core typecheck:parity",
     "typecheck-scripts": "effect-tsrs diagnostics --project tsconfig.json --strict --type-check",
     "vendor:agent-sources": "./scripts/vendor-agent-sources.sh"
   },

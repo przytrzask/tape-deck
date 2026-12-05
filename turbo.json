@@ -95,7 +95,7 @@
       ],
       "outputs": []
     },
-    "@rat-stack/core#test": {
+    "@tape-deck/core#test": {
       "dependsOn": ["build"],
       "outputs": [],
       "inputs": [
@@ -110,7 +110,7 @@
         "!$TURBO_ROOT$/apps/*/src/**/*.generated.ts"
       ]
     },
-    "@rat-stack/core#typecheck": {
+    "@tape-deck/core#typecheck": {
       "dependsOn": ["^typecheck"],
       "outputs": [],
       "inputs": [
@@ -122,7 +122,7 @@
         "$TURBO_ROOT$/tools/oxlint/landmines/{baseline,finding}.ts"
       ]
     },
-    "@rat-stack/core#typecheck:tsc": {
+    "@tape-deck/core#typecheck:tsc": {
       "dependsOn": ["^typecheck:tsc"],
       "outputs": [],
       "inputs": [
@@ -134,7 +134,7 @@
         "$TURBO_ROOT$/tools/oxlint/landmines/{baseline,finding}.ts"
       ]
     },
-    "@rat-stack/core#typecheck:fast": {
+    "@tape-deck/core#typecheck:fast": {
       "dependsOn": ["^typecheck:fast"],
       "outputs": [],
       "inputs": [
@@ -146,12 +146,12 @@
         "$TURBO_ROOT$/tools/oxlint/landmines/{baseline,finding}.ts"
       ]
     },
-    "@rat-stack/cli#test": {
+    "@tape-deck/cli#test": {
       "dependsOn": ["build"],
       "outputs": [],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/README.md"]
     },
-    "@rat-stack/cli#build": {
+    "@tape-deck/cli#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
       "inputs": ["$TURBO_DEFAULT$"]

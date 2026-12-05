@@ -38,9 +38,9 @@ describe("architecture boundary rules", () => {
         'type Client = import("effect/http/HttpClient").HttpClient;',
         'import * as client from "effect/unstable/http/HttpClient";',
         'export { HttpClientRequest } from "effect/unstable/http";',
-        'export * from "@rat-stack/subscriber-delivery";',
-        'const adapter = import("@rat-stack/subscriber-delivery");',
-        'const adapter = require("@rat-stack/subscriber-delivery");',
+        'export * from "@tape-deck/subscriber-delivery";',
+        'const adapter = import("@tape-deck/subscriber-delivery");',
+        'const adapter = require("@tape-deck/subscriber-delivery");',
         'type Client = import("effect/unstable/http/HttpClient").HttpClient;',
         'import { provider } from "../../adapters/provider.js";',
         'import { provider } from "./vendor/provider.js";',
@@ -62,7 +62,7 @@ describe("architecture boundary rules", () => {
         'import { Effect } from "effect";',
         'import { types } from "xstate";',
         'import { createEffectActor } from "@xstate/effect";',
-        'import { defineContract } from "@rat-stack/capability/contract";',
+        'import { defineContract } from "@tape-deck/capability/contract";',
         'import { SubscriberIntake } from "./interest-intake.js";',
       ]) {
         fixture("packages/core/src", source).passes();
@@ -226,7 +226,7 @@ describe("architecture boundary rules", () => {
       (fixture) => {
         const result = fixture(
           area,
-          'import * as contracts from "@rat-stack/core/contracts";\nimport { toRpcGroup } from "@rat-stack/capability/rpc-group";\n\nexport const browserContract = { contracts, toRpcGroup };\n'
+          'import * as contracts from "@tape-deck/core/contracts";\nimport { toRpcGroup } from "@tape-deck/capability/rpc-group";\n\nexport const browserContract = { contracts, toRpcGroup };\n'
         );
 
         result.passes();
@@ -247,11 +247,11 @@ describe("architecture boundary rules", () => {
   );
 
   for (const [name, specifier] of [
-    ["the core implementation barrel", "@rat-stack/core"],
+    ["the core implementation barrel", "@tape-deck/core"],
     ["a renamed core implementation barrel", "@sample/core"],
     [
       "the capability implementation entry point",
-      "@rat-stack/capability/implement",
+      "@tape-deck/capability/implement",
     ],
     [
       "a renamed capability implementation entry point",
@@ -649,12 +649,12 @@ describe("architecture boundary rules", () => {
 
     const contracts = fixture(
       "apps/web/src/dev/client",
-      'import { inspectFileContract } from "@rat-stack/core/contracts";\n\nexport const contract = inspectFileContract;\n'
+      'import { inspectFileContract } from "@tape-deck/core/contracts";\n\nexport const contract = inspectFileContract;\n'
     );
 
     const server = fixture(
       "apps/web/src/dev/client",
-      'import { inspectFile } from "@rat-stack/core";\n\nexport const handler = inspectFile;\n'
+      'import { inspectFile } from "@tape-deck/core";\n\nexport const handler = inspectFile;\n'
     );
 
     overlay.passes();

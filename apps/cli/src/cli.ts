@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Approval } from "@rat-stack/capability";
-import { FileInspector } from "@rat-stack/core";
+import { Approval } from "@tape-deck/capability";
+import { FileInspector } from "@tape-deck/core";
 import { Console, Effect, Layer } from "effect";
 
 import { runCommand } from "./command.js";

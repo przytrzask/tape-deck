@@ -280,8 +280,8 @@ describe("rat-stack pattern rules", () => {
 
       for (const source of [
         'defineFlag("test", Schema.Boolean, { default: false, owner: "test" });',
-        'import { defineFlag as flag } from "@rat-stack/core/flags"; flag("test", Schema.Boolean, { default: false, owner: "test" });',
-        'import * as flags from "@rat-stack/flags"; flags.defineFlag("test", Schema.Boolean, { default: false, owner: "test", removeBy: "soon" });',
+        'import { defineFlag as flag } from "@tape-deck/core/flags"; flag("test", Schema.Boolean, { default: false, owner: "test" });',
+        'import * as flags from "@tape-deck/flags"; flags.defineFlag("test", Schema.Boolean, { default: false, owner: "test", removeBy: "soon" });',
       ]) {
         fixture("packages/core/src", source).rejects(message);
       }
@@ -474,7 +474,7 @@ describe("rat-stack pattern rules", () => {
     (fixture) => {
       const result = fixture(
         "packages/core/src",
-        'import { defineContract } from "@rat-stack/capability/contract";\n\nexport const contract = defineContract("execute", {});\n'
+        'import { defineContract } from "@tape-deck/capability/contract";\n\nexport const contract = defineContract("execute", {});\n'
       );
 
       result.rejects(
@@ -488,12 +488,12 @@ describe("rat-stack pattern rules", () => {
     (fixture) => {
       const alias = fixture(
         "packages/core/src",
-        'import { defineContract as makeContract } from "@rat-stack/capability/contract";\n\nexport const wrongName = makeContract(`search`, {}) as object;\n'
+        'import { defineContract as makeContract } from "@tape-deck/capability/contract";\n\nexport const wrongName = makeContract(`search`, {}) as object;\n'
       );
 
       const assignment = fixture(
         "packages/core/src",
-        'import { defineContract } from "@rat-stack/capability/contract";\n\nexport const create = () => { let wrongName; wrongName = defineContract("search", {}); };\n'
+        'import { defineContract } from "@tape-deck/capability/contract";\n\nexport const create = () => { let wrongName; wrongName = defineContract("search", {}); };\n'
       );
 
       const computedIdentifier = fixture(
@@ -512,7 +512,7 @@ describe("rat-stack pattern rules", () => {
     (fixture) => {
       const result = fixture(
         "packages/core/src",
-        'import { defineContract } from "@rat-stack/capability/contract";\n\nexport const inspectFileContract = defineContract("inspectFile", {});\nexport const search = defineContract("search", {});\nexport const ratListCalls = defineContract("rat_list_calls", {});\n'
+        'import { defineContract } from "@tape-deck/capability/contract";\n\nexport const inspectFileContract = defineContract("inspectFile", {});\nexport const search = defineContract("search", {});\nexport const ratListCalls = defineContract("rat_list_calls", {});\n'
       );
 
       result.passes();
@@ -577,17 +577,17 @@ describe("rat-stack pattern rules", () => {
     (fixture) => {
       const watched = fixture(
         "packages/core/src",
-        'import { watchActor } from "@rat-stack/capability/actor-watch";\nimport { createEffectActor } from "@xstate/effect";\nimport { Effect } from "effect";\n\nexport const start = (machine: never) =>\n  Effect.gen(function* startMachine() {\n    const actor = yield* createEffectActor(machine);\n\n    yield* watchActor("machine", actor);\n  });\n'
+        'import { watchActor } from "@tape-deck/capability/actor-watch";\nimport { createEffectActor } from "@xstate/effect";\nimport { Effect } from "effect";\n\nexport const start = (machine: never) =>\n  Effect.gen(function* startMachine() {\n    const actor = yield* createEffectActor(machine);\n\n    yield* watchActor("machine", actor);\n  });\n'
       );
 
       const partialWatch = fixture(
         "packages/core/src",
-        'import { watchActor } from "@rat-stack/capability/actor-watch";\nimport { createEffectActor as makeActor } from "@xstate/effect";\n\nexport const start = (first: never, second: never) => {\n  const firstActor = makeActor(first);\n  const secondActor = makeActor(second);\n\n  watchActor("first", firstActor);\n  return secondActor;\n};\n'
+        'import { watchActor } from "@tape-deck/capability/actor-watch";\nimport { createEffectActor as makeActor } from "@xstate/effect";\n\nexport const start = (first: never, second: never) => {\n  const firstActor = makeActor(first);\n  const secondActor = makeActor(second);\n\n  watchActor("first", firstActor);\n  return secondActor;\n};\n'
       );
 
       const called = fixture(
         "packages/core/src",
-        'import { watchActor } from "@rat-stack/capability/actor-watch";\nimport { createEffectActor } from "@xstate/effect";\n\nexport const start = (machine: never) => {\n  const actor = createEffectActor.call(undefined, machine);\n\n  watchActor.call(undefined, "machine", actor);\n};\n'
+        'import { watchActor } from "@tape-deck/capability/actor-watch";\nimport { createEffectActor } from "@xstate/effect";\n\nexport const start = (machine: never) => {\n  const actor = createEffectActor.call(undefined, machine);\n\n  watchActor.call(undefined, "machine", actor);\n};\n'
       );
 
       const test = fixture(

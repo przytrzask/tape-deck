@@ -131,7 +131,7 @@ const validate = Effect.fnUntraced(function* validate(
       path.join(process.getBuiltinModule("node:os").homedir(), ".cache")
   );
 
-  const hookHome = path.join(cacheHome, "rat-stack", "precommit");
+  const hookHome = path.join(cacheHome, "tape-deck", "precommit");
 
   const gitLocalKeys = new Set(
     (yield* git(["rev-parse", "--local-env-vars"])).split("\n")
