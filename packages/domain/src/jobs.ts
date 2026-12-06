@@ -16,10 +16,11 @@ export const JobKind = Schema.Literals([
   "prepare",
   "thumbnails",
   "overlay",
+  "music",
   "export",
 ]).annotate({
   description:
-    "`prepare` makes a clip's preview copy; `thumbnails` makes the missing thumbnails of a trip; `overlay` makes an overlay video's preview copy; `export` renders a project to an MP4 (its subject is the project id). Each kind runs one job at a time",
+    "`prepare` makes a clip's preview copy; `thumbnails` makes the missing thumbnails of a trip; `overlay` makes an overlay video's preview copy; `music` makes a music track's browser copy; `export` renders a project to an MP4 (its subject is the project id). Each kind runs one job at a time",
 });
 
 export type JobKindValue = typeof JobKind.Type;

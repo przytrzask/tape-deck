@@ -1,4 +1,10 @@
-import { Aspect, Fps, Framing, Resolution } from "@tape-deck/domain";
+import {
+  Aspect,
+  Fps,
+  Framing,
+  Resolution,
+  Transition,
+} from "@tape-deck/domain";
 import type { ProjectValue } from "@tape-deck/domain";
 import { Option, Schema } from "effect";
 import type { Html } from "effect/ui/html";
@@ -127,6 +133,20 @@ export const settingsPanel = (
       ],
       pick: pickWith(Fps, (fps) => Edits.SetSettings.make({ fps }), Number),
       value: settings.fps,
+    }),
+    choose(h, {
+      id: "setting-transition",
+      label: "CUTS",
+      options: [
+        ["CUT", "CUT"],
+        ["FADE", "FADE TO BLACK"],
+        ["TRACKING_GLITCH", "TRACKING GLITCH"],
+        ["STATIC", "STATIC"],
+      ],
+      pick: pickWith(Transition, (transition) =>
+        Edits.SetTransition.make({ timelineClipId: null, transition })
+      ),
+      value: project.defaultTransition,
     }),
     h.div.class("param").children(
       h.label

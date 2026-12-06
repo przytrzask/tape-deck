@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { GOLDEN_CASES } from "./support/cases.ts";
+import { GOLDEN_CASES, TRANSITION_CASES } from "./support/cases.ts";
 import { GPU_TESTS } from "./support/gpu.ts";
 import { Harness } from "./support/harness.ts";
 import { comparePixels } from "./support/png.ts";
@@ -63,6 +63,42 @@ describe.skipIf(!GPU_TESTS)("engine repeatability", () => {
           })
       );
     }
+
+    for (const transition of TRANSITION_CASES) {
+      test.effect(
+        `${transition.label}: the same moment of a transition twice gives the same pixels`,
+        () =>
+          Effect.gen(function* transitionsTwice() {
+            const harness = yield* Harness;
+
+            const shots = yield* harness.renderTransition({
+              progress: [0.5, 0.5, 0.1, 0.9, 0.5],
+              secondSteps: transition.secondSteps,
+              steps: transition.steps,
+              transition: transition.transition,
+            });
+
+            expect(identical(shots[0], shots[1])).toBe(true);
+            expect(identical(shots[0], shots[4])).toBe(true);
+          })
+      );
+    }
+
+    test.effect("FADE is black at the cut", () =>
+      Effect.gen(function* fadesToBlack() {
+        const harness = yield* Harness;
+
+        const [atCut] = yield* harness.renderTransition({
+          progress: [0.5],
+          steps: [],
+          transition: "FADE",
+        });
+
+        expect(
+          atCut?.data.every((value, index) => index % 4 === 3 || value === 0)
+        ).toBe(true);
+      })
+    );
 
     test.effect("CHROMA GHOST leaves a trail of earlier frames", () =>
       Effect.gen(function* leavesTrail() {

@@ -17,6 +17,13 @@ export interface RenderSpec {
   readonly steps: readonly LookStepSpec[];
 }
 
+export interface TransitionSpec {
+  readonly progress: readonly number[];
+  readonly secondSteps?: readonly LookStepSpec[] | undefined;
+  readonly steps: readonly LookStepSpec[];
+  readonly transition: string;
+}
+
 export const CaseList = Schema.Array(
   Schema.Struct({
     id: Schema.String,
@@ -134,6 +141,9 @@ export class Harness extends Context.Service<
     readonly renderPoc: (
       spec: RenderSpec
     ) => Effect.Effect<readonly Rgba[], HarnessFailed | Schema.SchemaError>;
+    readonly renderTransition: (
+      spec: TransitionSpec
+    ) => Effect.Effect<readonly Rgba[], HarnessFailed | Schema.SchemaError>;
     readonly renderer: string;
   }
 >()("@tape-deck/engine/test/Harness") {
@@ -223,6 +233,14 @@ export class Harness extends Context.Service<
           ),
           render: (spec) => shots("tapeDeckEngine", spec),
           renderPoc: (spec) => shots("tapeDeckPoc", spec),
+          renderTransition: (spec) =>
+            evaluate(
+              page,
+              `tapeDeckEngine.renderTransition(${JSON.stringify(spec)})`
+            ).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(Shots)),
+              Effect.map((all) => all.map(toRgba))
+            ),
           renderer,
         });
       })

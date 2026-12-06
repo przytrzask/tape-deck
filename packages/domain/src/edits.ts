@@ -10,6 +10,7 @@ import type { AssetId } from "./ids.js";
 import { lookFromSteps, instanceFromStep } from "./look.js";
 import type { EffectInstanceValue, LookValue } from "./look.js";
 import { frameIndexAt, frameTimeUs } from "./plan.js";
+import type { TransitionValue } from "./plan.js";
 import { presetNamed } from "./presets.js";
 import type { PresetNameValue } from "./presets.js";
 import { DEFAULT_SETTINGS, TimelineClipId } from "./project.js";
@@ -552,7 +553,12 @@ export const splitClip = (
 
   return Result.succeed(
     replaceClip(project, clip.id, [
-      { ...clip, id: firstId, outUs: microsOf(atUs) },
+      {
+        ...clip,
+        id: firstId,
+        outUs: microsOf(atUs),
+        transitionToNext: Option.none(),
+      },
       {
         ...clip,
         id: secondId,
@@ -691,6 +697,67 @@ export const setSound = (
       { ...clip, sound: Option.fromNullOr(input.gain) },
     ])
   );
+};
+
+export const setTransition = (
+  project: ProjectValue,
+  input: {
+    readonly timelineClipId?: TimelineClipIdValue | undefined;
+    readonly transition: TransitionValue | null;
+  }
+): EditResult => {
+  if (input.timelineClipId === undefined) {
+    return input.transition === null
+      ? reject(
+          project,
+          "The film's default transition needs a value. Fix: send CUT, FADE, TRACKING_GLITCH or STATIC, or pass timelineClipId to set one cut back to the film default."
+        )
+      : Result.succeed({ ...project, defaultTransition: input.transition });
+  }
+
+  const clip = clipOn(project, input.timelineClipId);
+
+  if (clip === undefined) {
+    return missingClip(project, input.timelineClipId);
+  }
+
+  return Result.succeed(
+    replaceClip(project, clip.id, [
+      { ...clip, transitionToNext: Option.fromNullOr(input.transition) },
+    ])
+  );
+};
+
+export const setMusic = (
+  project: ProjectValue,
+  input: {
+    readonly assetId: AssetIdValue | null;
+    readonly gain?: number | undefined;
+  }
+): EditResult => {
+  if (input.gain !== undefined) {
+    const problem = gainProblem(input.gain);
+
+    if (problem !== undefined) {
+      return reject(project, problem);
+    }
+  }
+
+  if (input.assetId === null) {
+    return Result.succeed({ ...project, music: Option.none() });
+  }
+
+  const gain =
+    input.gain ??
+    Option.match(project.music, {
+      onNone: () => 1,
+      onSome: (music) => music.gain,
+    });
+
+  return Result.succeed({
+    ...project,
+    music: Option.some({ assetId: input.assetId, gain }),
+  });
 };
 
 export const setSettings = (

@@ -5,7 +5,13 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 
 import { exportCopyArgs, makeExportCopy } from "../src/export-copy.js";
 import type { ExportCopyRequest } from "../src/export-copy.js";
-import { mixAudio, mixAudioArgs, mixFilter } from "../src/mix-audio.js";
+import {
+  MUSIC_FADE_US,
+  mixAudio,
+  mixAudioArgs,
+  mixFilter,
+  musicSpan,
+} from "../src/mix-audio.js";
 import type { MixRequest, MixSegment } from "../src/mix-audio.js";
 import { rotationFilters } from "../src/prepare.js";
 import {
@@ -13,6 +19,8 @@ import {
   inspectMp4,
   loudestUs,
   makeFlashClip,
+  makeToneFile,
+  soundLevels,
 } from "../src/testing.js";
 
 const valueAfter = (args: readonly string[], flag: string) =>
@@ -179,6 +187,67 @@ describe("mix filter graph", () => {
     }
   );
 
+  it.prop(
+    "lays the music under the clip sound as the last input, cut to the film and faded out where it stops",
+    {
+      drawn: Segments,
+      gain: Schema.Literals([0.3, 1, 2]),
+      musicUs: Schema.Int.check(
+        Schema.isBetween({ maximum: 4e8, minimum: 10_000 })
+      ),
+    },
+    ({ drawn, gain, musicUs }) => {
+      const { request: plain, segments } = mixOf(drawn);
+      const music = { durationUs: musicUs, file: "/assets/song.wav", gain };
+      const request: MixRequest = { ...plain, music };
+      const args = mixAudioArgs(request);
+
+      const inputs = args.flatMap((word, index) =>
+        word === "-i" ? [args[index + 1]] : []
+      );
+
+      const graph = mixFilter(request);
+      const parts = graph.split(";");
+      const span = musicSpan(music, request.samples);
+
+      const audible = segments.filter(
+        (segment) => segment.sound !== null && segment.gain > 0
+      ).length;
+
+      expect(inputs).toHaveLength(2 + audible);
+      expect(inputs.at(-1)).toBe(music.file);
+      expect(span.playSamples).toBe(
+        Math.min(sampleAt(musicUs), request.samples)
+      );
+      expect(span.fadeStart + span.fadeSamples).toBe(span.playSamples);
+      expect(span.fadeSamples).toBeLessThanOrEqual(sampleAt(MUSIC_FADE_US));
+      expect(span.fadeSamples).toBeLessThanOrEqual(span.playSamples / 2);
+
+      const chain = parts.at(-2) ?? "";
+
+      expect(chain).toContain(
+        `[${1 + audible}:a]atrim=end_sample=${span.playSamples}`
+      );
+      expect(chain).toContain(`volume=${gain}`);
+      expect(chain.endsWith(`atrim=end_sample=${request.samples}[music]`)).toBe(
+        true
+      );
+      expect(parts.at(-1)).toContain(
+        "[clips][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0"
+      );
+      expect(
+        parts
+          .at(-1)
+          ?.endsWith(
+            `apad=whole_len=${request.samples},atrim=end_sample=${request.samples}[aout]`
+          )
+      ).toBe(true);
+      expect(mixFilter({ ...plain, music: { ...music, gain: 0 } })).toBe(
+        mixFilter(plain)
+      );
+    }
+  );
+
   it("sums segment lengths in samples without drift", () => {
     const { request } = mixOf(
       Array.from({ length: 7 }, () => ({
@@ -330,6 +399,99 @@ layer(NodeServices.layer, { excludeTestServices: true })(
           expect(Math.abs(sound.us - (1_000_000 + 10e6 / FPS))).toBeLessThan(
             1e6 / FPS
           );
+        })
+    );
+
+    real.effect(
+      "music longer than the film plays at full level and fades out to silence exactly at the film's end",
+      () =>
+        Effect.gen(function* fadesAtFilmEnd() {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const dir = yield* fs.makeTempDirectoryScoped();
+          const clip = path.join(dir, "black.mp4");
+          const song = path.join(dir, "song.wav");
+          const output = path.join(dir, "film.mp4");
+          const filmUs = 8_000_000;
+
+          yield* makeFlashClip(clip, {
+            flashFrame: 1000,
+            fps: FPS,
+            frames: (filmUs * FPS) / 1e6,
+            height: 90,
+            width: 160,
+          });
+          yield* makeToneFile(song, { amplitude: 0.5, hz: 440, seconds: 12 });
+
+          yield* mixAudio(
+            {
+              music: { durationUs: 12_000_000, file: song, gain: 1 },
+              output,
+              samples: sampleAt(filmUs),
+              segments: [{ endUs: filmUs, gain: 1, sound: null, startUs: 0 }],
+              video: clip,
+            },
+            () => Effect.void
+          );
+
+          const facts = yield* inspectMp4(output);
+          const levels = yield* soundLevels(output, 100_000);
+          const full = 0.5 / Math.SQRT2;
+
+          expect(
+            Math.abs((facts.audio?.durationUs ?? 0) - filmUs)
+          ).toBeLessThan(1e6 / FPS);
+          expect(levels[20] ?? 0).toBeGreaterThan(full * 0.9);
+          expect(levels[45] ?? 0).toBeGreaterThan(full * 0.9);
+          expect(levels[65] ?? 0).toBeLessThan(full * 0.8);
+          expect(levels[65] ?? 0).toBeGreaterThan(full * 0.2);
+          expect(levels.at(-1) ?? 1).toBeLessThan(full * 0.1);
+        })
+    );
+
+    real.effect(
+      "music shorter than the film fades out at its own end, and the rest of the film has clip sound only",
+      () =>
+        Effect.gen(function* fadesAtMusicEnd() {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const dir = yield* fs.makeTempDirectoryScoped();
+          const clip = path.join(dir, "black.mp4");
+          const song = path.join(dir, "song.wav");
+          const output = path.join(dir, "film.mp4");
+          const filmUs = 4_000_000;
+
+          yield* makeFlashClip(clip, {
+            flashFrame: 1000,
+            fps: FPS,
+            frames: (filmUs * FPS) / 1e6,
+            height: 90,
+            width: 160,
+          });
+          yield* makeToneFile(song, { amplitude: 0.5, hz: 440, seconds: 2 });
+
+          yield* mixAudio(
+            {
+              music: { durationUs: 2_000_000, file: song, gain: 0.5 },
+              output,
+              samples: sampleAt(filmUs),
+              segments: [{ endUs: filmUs, gain: 1, sound: null, startUs: 0 }],
+              video: clip,
+            },
+            () => Effect.void
+          );
+
+          const facts = yield* inspectMp4(output);
+          const levels = yield* soundLevels(output, 100_000);
+          const half = (0.5 * 0.5) / Math.SQRT2;
+
+          expect(
+            Math.abs((facts.audio?.durationUs ?? 0) - filmUs)
+          ).toBeLessThan(1e6 / FPS);
+          expect(levels[2] ?? 0).toBeGreaterThan(half * 0.8);
+          expect(levels[2] ?? 0).toBeLessThan(half * 1.2);
+          expect(levels[18] ?? 1).toBeLessThan(half * 0.3);
+          expect(Math.max(...levels.slice(21))).toBeLessThan(0.01);
         })
     );
   }

@@ -2,7 +2,14 @@ import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
-import { FIXTURE, GOLDEN_CASES, goldenFile } from "./support/cases.ts";
+import {
+  FIXTURE,
+  GOLDEN_CASES,
+  TRANSITION_CASES,
+  TRANSITION_PROGRESS,
+  goldenFile,
+  transitionFile,
+} from "./support/cases.ts";
 import { GPU_TESTS } from "./support/gpu.ts";
 import { Harness } from "./support/harness.ts";
 import { comparePixels, decodePng } from "./support/png.ts";
@@ -60,6 +67,48 @@ describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
                   expect(
                     diff.overOneLevel,
                     `${goldenFile(golden.id, frame)}: share of pixels more than ${MAX_LEVEL_STEP} level off (worst ${diff.maxLevel})`
+                  ).toBeLessThanOrEqual(MAX_PIXELS_OVER_ONE_LEVEL);
+                }
+              }
+            })
+        );
+      }
+
+      for (const transition of TRANSITION_CASES) {
+        test.effect(
+          `${transition.label} matches its goldens at p = ${TRANSITION_PROGRESS.join(", ")}`,
+          () =>
+            Effect.gen(function* matchesTransitionGoldens() {
+              const harness = yield* Harness;
+              const fs = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+
+              const shots = yield* harness.renderTransition({
+                progress: TRANSITION_PROGRESS,
+                secondSteps: transition.secondSteps,
+                steps: transition.steps,
+                transition: transition.transition,
+              });
+
+              for (const [index, progress] of TRANSITION_PROGRESS.entries()) {
+                const file = transitionFile(transition.id, progress);
+
+                const expected = decodePng(
+                  yield* fs.readFile(
+                    path.join(import.meta.dirname, "goldens", file)
+                  )
+                );
+
+                const shot = shots[index];
+
+                expect(shot, `${file} was rendered`).toBeDefined();
+
+                if (shot !== undefined) {
+                  const diff = comparePixels(shot, expected);
+
+                  expect(
+                    diff.overOneLevel,
+                    `${file}: share of pixels more than ${MAX_LEVEL_STEP} level off (worst ${diff.maxLevel})`
                   ).toBeLessThanOrEqual(MAX_PIXELS_OVER_ONE_LEVEL);
                 }
               }

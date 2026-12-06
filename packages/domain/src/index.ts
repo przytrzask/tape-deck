@@ -166,12 +166,19 @@ export {
   FilmPlanSchema,
   Framing,
   framingScale,
+  FADE_SIDE_US,
+  NO_TRANSITION,
+  STATIC_SIDE_FRAMES,
   SegmentSchema,
+  TRACKING_GLITCH_SIDE_US,
+  TransitionIn,
   frameIndexAt,
   frameTimeUs,
   overlayTimeUs,
   planFilm,
   segmentsAt,
+  transitionAt,
+  transitionSides,
 } from "./plan.js";
 
 export type {
@@ -184,6 +191,9 @@ export type {
   PlanClip,
   PlanInput,
   Segment,
+  TransitionInValue,
+  TransitionMoment,
+  TransitionValue,
 } from "./plan.js";
 
 export {
@@ -226,8 +236,10 @@ export {
   ownLookOf,
   renumberLook,
   setClipLook,
+  setMusic,
   setSettings,
   setSound,
+  setTransition,
   snapToFrame,
   splitClip,
   trimClip,
@@ -264,9 +276,20 @@ export type { Preset, PresetNameValue } from "./presets.js";
 
 export { planProject } from "./film.js";
 
-export { OverlayPreview, OverlaySummary } from "./assets.js";
+export {
+  MusicPreview,
+  MusicSummary,
+  OverlayPreview,
+  OverlaySummary,
+  isInstrumental,
+  musicTitle,
+} from "./assets.js";
 
-export type { OverlaySummaryValue } from "./assets.js";
+export type {
+  MusicPreviewValue,
+  MusicSummaryValue,
+  OverlaySummaryValue,
+} from "./assets.js";
 
 export {
   AUDIO_RATE,

@@ -3,6 +3,7 @@ import {
   ProjectSnapshot,
   ServerEvent,
   TimelineClipId,
+  Transition,
 } from "@tape-deck/domain";
 import type { ProjectValue } from "@tape-deck/domain";
 import { Schema } from "effect";
@@ -31,6 +32,8 @@ export const EditorMessage = UiSchema.TaggedEnum({
   ClickedBack: {},
   ClickedChip: { uid: Schema.Int },
   ClickedClip: { timelineClipId: TimelineClipId },
+  ClickedCut: { timelineClipId: TimelineClipId },
+  ClosedCutMenu: {},
   ClickedPlay: {},
   ClickedTrack: {},
   DraggedClip: { x: Schema.Finite },
@@ -50,6 +53,10 @@ export const EditorMessage = UiSchema.TaggedEnum({
   HoveredEffect: { effectId: Schema.NullOr(EffectId) },
   LoadedProject: { snapshot: ProjectSnapshot },
   MovedParam: { key: Schema.String, uid: Schema.Int, value: Schema.Finite },
+  PickedTransition: {
+    timelineClipId: TimelineClipId,
+    transition: Schema.NullOr(Transition),
+  },
   ReceivedServerEvent: { event: ServerEvent },
   ReceivedStage: { event: StageEvent },
   RequestedEdit: { edit: Edit },
@@ -70,6 +77,7 @@ export const StageStats = Schema.Struct({
 });
 
 export const EditorModel = Schema.Struct({
+  cutMenu: Schema.NullOr(TimelineClipId),
   drafts: Schema.Array(Edit),
   drag: Schema.NullOr(Drag),
   error: Schema.NullOr(Schema.String),
@@ -92,6 +100,7 @@ export const EditorModel = Schema.Struct({
 export type EditorModelValue = typeof EditorModel.Type;
 
 export const initialEditor: EditorModelValue = {
+  cutMenu: null,
   drafts: [],
   drag: null,
   error: null,

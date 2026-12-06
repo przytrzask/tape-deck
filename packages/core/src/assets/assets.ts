@@ -3,9 +3,25 @@ import {
   AssetNotFound,
   AssetsUnavailable,
   DataFolderFailed,
+  Micros,
+  isInstrumental,
+  musicTitle,
 } from "@tape-deck/domain";
-import type { JobValue, OverlaySummaryValue } from "@tape-deck/domain";
-import { listEncoders, preparePreview, probe } from "@tape-deck/media";
+import type {
+  JobValue,
+  MusicPreviewValue,
+  MusicSummaryValue,
+  OverlaySummaryValue,
+} from "@tape-deck/domain";
+import {
+  MUSIC_PREVIEW_FILE,
+  MUSIC_PREVIEW_PART,
+  listEncoders,
+  prepareMusicPreview,
+  preparePreview,
+  probe,
+  probeAudio,
+} from "@tape-deck/media";
 import type { VideoEncoder } from "@tape-deck/media";
 import {
   Clock,
@@ -31,6 +47,10 @@ const VIDEO = /\.(?:mp4|mov|m4v)$/iu;
 
 const TRANSPARENT = /alpha/iu;
 
+const AUDIO = /\.(?:wav|mp3|m4a|aac|aif|aiff|flac)$/iu;
+
+const SOUND_EFFECTS = /^sfx$/iu;
+
 const RESCAN_MS = 5 * 60 * 1000;
 
 type AssetIdValue = typeof AssetId.Type;
@@ -42,12 +62,18 @@ export interface OverlayPreviewValue {
   readonly previewUrl?: string;
 }
 
-export const isOverlayVideo = (relative: string) =>
-  VIDEO.test(relative) &&
-  !TRANSPARENT.test(relative) &&
+const visiblePath = (relative: string) =>
   relative
     .split("/")
     .every((segment) => segment !== "" && !segment.startsWith("."));
+
+export const isOverlayVideo = (relative: string) =>
+  VIDEO.test(relative) && !TRANSPARENT.test(relative) && visiblePath(relative);
+
+export const isMusicFile = (relative: string) =>
+  AUDIO.test(relative) &&
+  visiblePath(relative) &&
+  !relative.split("/").some((segment) => SOUND_EFFECTS.test(segment));
 
 const dataFailed =
   (path: string, doing: string) => (cause: { readonly message: string }) =>
@@ -62,12 +88,39 @@ const notFound = (assetId: string, root: string) =>
     message: `There is no overlay video ${assetId} in ${root}. Fix: call listOverlays and use an id from it.`,
   });
 
+const musicNotFound = (assetId: string, root: string) =>
+  new AssetNotFound({
+    assetId,
+    message: `There is no music track ${assetId} in ${root}. Fix: call listMusic and use an id from it.`,
+  });
+
+export interface MusicFile {
+  readonly durationUs: number;
+  readonly path: string;
+}
+
 export class Assets extends Context.Service<
   Assets,
   {
     readonly check: (
       assetIds: readonly AssetIdValue[]
     ) => Effect.Effect<void, AssetNotFound>;
+    readonly checkMusic: (
+      assetId: AssetIdValue
+    ) => Effect.Effect<void, AssetNotFound>;
+    readonly listMusic: Effect.Effect<
+      readonly MusicSummaryValue[],
+      AssetsUnavailable | DataFolderFailed
+    >;
+    readonly musicFile: (
+      assetId: AssetIdValue
+    ) => Effect.Effect<
+      MusicFile,
+      AssetsUnavailable | AssetNotFound | DataFolderFailed
+    >;
+    readonly musicPreview: (
+      assetId: AssetIdValue
+    ) => Effect.Effect<MusicPreviewValue>;
     readonly listOverlays: Effect.Effect<
       readonly OverlaySummaryValue[],
       AssetsUnavailable | DataFolderFailed
@@ -75,6 +128,12 @@ export class Assets extends Context.Service<
     readonly overlayPreviews: (
       assetIds: readonly AssetIdValue[]
     ) => Effect.Effect<readonly OverlayPreviewValue[]>;
+    readonly prepareMusic: (
+      assetId: AssetIdValue
+    ) => Effect.Effect<
+      MusicPreviewValue,
+      AssetsUnavailable | AssetNotFound | DataFolderFailed
+    >;
     readonly prepareOverlay: (
       assetId: AssetIdValue
     ) => Effect.Effect<
@@ -96,6 +155,8 @@ export class Assets extends Context.Service<
       const scanned = yield* Ref.make(
         Option.none<{ readonly at: number; readonly ids: readonly string[] }>()
       );
+
+      const durations = yield* Ref.make(new Map<string, number>());
 
       const withSpawner = Effect.provideService(
         ChildProcessSpawner.ChildProcessSpawner,
@@ -164,7 +225,7 @@ export class Assets extends Context.Service<
 
         const ids = entries
           .map((entry) => entry.split(path.sep).join("/"))
-          .filter(isOverlayVideo)
+          .filter((entry) => isOverlayVideo(entry) || isMusicFile(entry))
           .toSorted((left, right) => left.localeCompare(right));
 
         yield* Ref.set(scanned, Option.some({ at: now, ids }));
@@ -201,11 +262,17 @@ export class Assets extends Context.Service<
           }
         );
 
+      const overlayIds = scan.pipe(
+        Effect.map((ids) => ids.filter(isOverlayVideo))
+      );
+
+      const musicIds = scan.pipe(Effect.map((ids) => ids.filter(isMusicFile)));
+
       const overlayPreviews = (assetIds: readonly AssetIdValue[]) =>
         Effect.forEach([...new Set(assetIds)], previewOf, { concurrency: 8 });
 
       const listOverlays = Effect.gen(function* listOverlaysEffect() {
-        const ids = yield* scan;
+        const ids = yield* overlayIds;
 
         return yield* Effect.forEach(
           ids,
@@ -231,7 +298,7 @@ export class Assets extends Context.Service<
       });
 
       const check = (assetIds: readonly AssetIdValue[]) =>
-        scan.pipe(
+        overlayIds.pipe(
           Effect.option,
           Effect.flatMap((known) => {
             const ids = new Set(Option.getOrElse(known, () => assetIds));
@@ -257,7 +324,7 @@ export class Assets extends Context.Service<
           }
 
           const root = yield* assetsRoot;
-          const ids = yield* scan;
+          const ids = yield* overlayIds;
 
           if (!ids.includes(assetId)) {
             return yield* notFound(assetId, root);
@@ -305,10 +372,226 @@ export class Assets extends Context.Service<
           return { assetId, job, preview: "preparing" as const };
         });
 
+      const remembered = (assetId: string) =>
+        Ref.get(durations).pipe(
+          Effect.map((known) => Option.fromUndefinedOr(known.get(assetId)))
+        );
+
+      const remember = (assetId: string, durationUs: number) =>
+        Ref.update(durations, (known) =>
+          new Map(known).set(assetId, durationUs)
+        );
+
+      const lengthFrom = (assetId: string, file: string) =>
+        Effect.gen(function* lengthFromEffect() {
+          const known = yield* remembered(assetId);
+
+          if (Option.isSome(known)) {
+            return known.value;
+          }
+
+          const info = yield* probeAudio(file).pipe(withSpawner);
+
+          yield* remember(assetId, info.durationUs);
+
+          return info.durationUs;
+        });
+
+      const musicReady = (assetId: string) =>
+        fs
+          .exists(path.join(paths.musicDir(assetId), MUSIC_PREVIEW_FILE))
+          .pipe(Effect.orElseSucceed(() => false));
+
+      const musicPreview = (assetId: AssetIdValue) =>
+        Effect.gen(
+          function* musicPreviewEffect(): Effect.fn.Return<MusicPreviewValue> {
+            const title = musicTitle(assetId);
+
+            if (yield* musicReady(assetId)) {
+              const file = path.join(
+                paths.musicDir(assetId),
+                MUSIC_PREVIEW_FILE
+              );
+
+              const durationUs = yield* lengthFrom(assetId, file).pipe(
+                Effect.option
+              );
+
+              const ready: MusicPreviewValue = {
+                assetId,
+                preview: "ready",
+                previewUrl: paths.musicUrl(assetId, MUSIC_PREVIEW_FILE),
+                title,
+              };
+
+              return Option.match(durationUs, {
+                onNone: () => ready,
+                onSome: (us) => ({ ...ready, durationUs: Micros.make(us) }),
+              });
+            }
+
+            const known = yield* remembered(assetId);
+            const running = yield* jobs.active("music", assetId);
+
+            const base: MusicPreviewValue = Option.match(running, {
+              onNone: () => ({ assetId, preview: "none" as const, title }),
+              onSome: (job) => ({
+                assetId,
+                job,
+                preview: "preparing" as const,
+                title,
+              }),
+            });
+
+            return Option.match(known, {
+              onNone: () => base,
+              onSome: (us) => ({ ...base, durationUs: Micros.make(us) }),
+            });
+          }
+        );
+
+      const listMusic = Effect.gen(function* listMusicEffect() {
+        const root = yield* assetsRoot;
+        const ids = yield* musicIds;
+
+        const listed = yield* Effect.forEach(
+          ids,
+          (id) =>
+            Effect.gen(function* musicEntry() {
+              const durationUs = yield* lengthFrom(
+                id,
+                path.join(root, ...id.split("/"))
+              ).pipe(Effect.option);
+
+              if (Option.isNone(durationUs)) {
+                yield* Effect.logWarning(
+                  `Left ${id} out of the music list: ffprobe found no audio length in it.`
+                );
+
+                return Option.none<MusicSummaryValue>();
+              }
+
+              const preview = yield* musicPreview(AssetId.make(id));
+              const parts = id.split("/");
+              const name = parts.at(-1) ?? id;
+
+              const summary: MusicSummaryValue = {
+                durationUs: Micros.make(durationUs.value),
+                folder: parts.slice(0, -1).join("/"),
+                id: preview.assetId,
+                instrumental: isInstrumental(name),
+                name,
+                preview: preview.preview,
+                title: preview.title,
+              };
+
+              return Option.some(
+                preview.previewUrl === undefined
+                  ? summary
+                  : { ...summary, previewUrl: preview.previewUrl }
+              );
+            }),
+          { concurrency: 4 }
+        );
+
+        return listed.flatMap(Option.toArray);
+      });
+
+      const checkMusic = (assetId: AssetIdValue) =>
+        musicIds.pipe(
+          Effect.option,
+          Effect.flatMap((known) =>
+            Option.isNone(known) || known.value.includes(assetId)
+              ? Effect.void
+              : Effect.fail(
+                  musicNotFound(
+                    assetId,
+                    Option.getOrElse(assetsDir, () => "")
+                  )
+                )
+          )
+        );
+
+      const musicFile = (assetId: AssetIdValue) =>
+        Effect.gen(function* musicFileEffect() {
+          const root = yield* assetsRoot;
+          const ids = yield* musicIds;
+
+          if (!ids.includes(assetId)) {
+            return yield* musicNotFound(assetId, root);
+          }
+
+          const file = path.join(root, ...assetId.split("/"));
+
+          const durationUs = yield* lengthFrom(assetId, file).pipe(
+            Effect.mapError(
+              (cause) =>
+                new AssetsUnavailable({
+                  folder: root,
+                  message: `Could not read the music track ${file}: ${cause.message}`,
+                })
+            )
+          );
+
+          return { durationUs, path: file };
+        });
+
+      const prepareMusic = (assetId: AssetIdValue) =>
+        Effect.gen(function* prepareMusicEffect() {
+          const existing = yield* musicPreview(assetId);
+
+          if (existing.preview !== "none") {
+            return existing;
+          }
+
+          const found = yield* musicFile(assetId);
+          const dir = paths.musicDir(assetId);
+
+          const job = yield* jobs.submit("music", assetId, (report) =>
+            Effect.gen(function* musicJob() {
+              const part = path.join(dir, MUSIC_PREVIEW_PART);
+
+              yield* fs
+                .makeDirectory(dir, { recursive: true })
+                .pipe(Effect.mapError(dataFailed(dir, "create")));
+
+              yield* prepareMusicPreview(
+                {
+                  durationUs: found.durationUs,
+                  input: found.path,
+                  output: part,
+                },
+                report
+              ).pipe(
+                withSpawner,
+                Effect.onError(() =>
+                  fs.remove(part, { force: true }).pipe(Effect.ignore)
+                )
+              );
+
+              yield* fs
+                .rename(part, path.join(dir, MUSIC_PREVIEW_FILE))
+                .pipe(Effect.mapError(dataFailed(dir, "write")));
+            })
+          );
+
+          return {
+            ...existing,
+            durationUs: Micros.make(found.durationUs),
+            job,
+            preview: "preparing" as const,
+          };
+        });
+
       return Assets.of({
         check,
+        checkMusic,
+        listMusic,
         listOverlays,
+        musicFile,
+        musicPreview,
         overlayPreviews,
+        prepareMusic,
         prepareOverlay,
       });
     })

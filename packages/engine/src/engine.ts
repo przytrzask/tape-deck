@@ -4,8 +4,10 @@ import {
   frameTimeUs,
   overlayTimeUs,
   segmentsAt,
+  transitionAt,
 } from "@tape-deck/domain";
 import type {
+  ActiveSegment,
   EffectInstanceValue,
   FilmPlan,
   FramingValue,
@@ -19,6 +21,7 @@ import { EngineFailed } from "./errors.js";
 import type { FrameSource } from "./frames.js";
 import { ghostDepth, ghostWindowStart } from "./history.js";
 import { drawStamp } from "./stamp.js";
+import { transitionPass } from "./transitions/index.js";
 
 export interface Engine {
   readonly dispose: () => void;
@@ -142,6 +145,7 @@ class GlEngine implements Engine {
   readonly #sourceTexture: WebGLTexture;
   readonly #stamps = new Map<number, OffscreenCanvas>();
   readonly #vao: WebGLVertexArrayObject;
+  #partner: readonly [Target, Target] | undefined;
   #ping: readonly [Target, Target] | undefined;
   #plan: FilmPlan | undefined;
   #planVersion = 0;
@@ -208,6 +212,7 @@ class GlEngine implements Engine {
     this.#canvas.height = h;
     this.#dropTargets();
     this.#ping = [this.#target(w, h), this.#target(w, h)];
+    this.#partner = [this.#target(w, h), this.#target(w, h)];
     this.#scratch = [this.#target(w, h), this.#target(w, h)];
   }
 
@@ -220,9 +225,9 @@ class GlEngine implements Engine {
     }
 
     const ping = this.#ping;
-    const [active] = plan === undefined ? [] : segmentsAt(plan, tUs);
+    const [active, other] = plan === undefined ? [] : segmentsAt(plan, tUs);
 
-    if (active === undefined || ping === undefined) {
+    if (active === undefined || ping === undefined || plan === undefined) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, this.#canvas.width, this.#canvas.height);
       gl.clearColor(0, 0, 0, 1);
@@ -237,19 +242,69 @@ class GlEngine implements Engine {
       tUs,
     };
 
+    const output = this.#renderSegment(active, frames, ping, true);
+    const transition = transitionAt(plan, tUs);
+
+    const pass =
+      transition === undefined ? undefined : transitionPass(transition.kind);
+
+    if (pass === undefined || transition === undefined) {
+      this.#pass(this.#program(COPY), output, undefined, {}, moment);
+
+      return;
+    }
+
+    let from = output;
+    let to = output;
+
+    if (pass.both && other !== undefined && this.#partner !== undefined) {
+      const held = this.#renderSegment(other, frames, this.#partner, false);
+
+      if (other.segment === transition.from) {
+        from = held;
+      } else {
+        to = held;
+      }
+    }
+
+    this.#pass(
+      this.#program(pass),
+      from,
+      undefined,
+      {
+        u_cut:
+          transition.beforeUs /
+          Math.max(1, transition.beforeUs + transition.afterUs),
+        u_progress: transition.progress,
+      },
+      moment,
+      { aux: to }
+    );
+  }
+
+  #renderSegment(
+    active: ActiveSegment,
+    frames: FrameSource,
+    targets: readonly [Target, Target],
+    foldGhosts: boolean
+  ) {
+    const moment: Moment = {
+      segment: active.segment,
+      sourceUs: active.sourceUs,
+      tUs: active.atUs,
+    };
+
     const source = frames.source(active.segment, active.sourceUs);
     const input = this.#upload(this.#sourceTexture, source);
 
-    const output = this.#runChain(
+    return this.#runChain(
       active.segment.look.effects,
       { aspect: aspectOf(source), texture: input },
       moment,
       frames,
-      ping,
-      true
+      targets,
+      foldGhosts
     );
-
-    this.#pass(this.#program(COPY), output, undefined, {}, moment);
   }
 
   dispose() {
@@ -565,11 +620,16 @@ class GlEngine implements Engine {
   }
 
   #dropTargets() {
-    for (const target of [...(this.#ping ?? []), ...(this.#scratch ?? [])]) {
+    for (const target of [
+      ...(this.#ping ?? []),
+      ...(this.#partner ?? []),
+      ...(this.#scratch ?? []),
+    ]) {
       this.#dropTarget(target);
     }
 
     this.#ping = undefined;
+    this.#partner = undefined;
     this.#scratch = undefined;
 
     for (const uid of this.#ghosts.keys()) {

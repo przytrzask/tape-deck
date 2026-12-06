@@ -2,8 +2,10 @@ import { clipRefId } from "@tape-deck/domain";
 import type {
   ClipMediaStateValue,
   EditHistoryValue,
+  MusicPreviewValue,
   ProjectValue,
   TimelineClipValue,
+  TransitionValue,
 } from "@tape-deck/domain";
 import { Option } from "effect";
 import { Mount } from "effect/ui";
@@ -129,6 +131,165 @@ const clipView = (
     );
 };
 
+export const TRANSITION_NAMES: Readonly<Record<TransitionValue, string>> = {
+  CUT: "CUT",
+  FADE: "FADE TO BLACK",
+  STATIC: "STATIC",
+  TRACKING_GLITCH: "TRACKING GLITCH",
+};
+
+const TRANSITION_MARKS: Readonly<Record<TransitionValue, string>> = {
+  CUT: "│",
+  FADE: "◐",
+  STATIC: "▒",
+  TRACKING_GLITCH: "≋",
+};
+
+const TRANSITION_ORDER: readonly TransitionValue[] = [
+  "CUT",
+  "FADE",
+  "TRACKING_GLITCH",
+  "STATIC",
+];
+
+const cutMenu = (h: H, clip: TimelineClipValue, filmDefault: TransitionValue) =>
+  h.div
+    .class("cut-menu")
+    .attr("role", "menu")
+    .attr("aria-label", `Transition after ${clipName(clip)}`)
+    .children(
+      h.button
+        .attr("type", "button")
+        .attr("role", "menuitemradio")
+        .attr(
+          "aria-checked",
+          Option.isNone(clip.transitionToNext) ? "true" : "false"
+        )
+        .on(
+          "click",
+          EditorMessage.PickedTransition({
+            timelineClipId: clip.id,
+            transition: null,
+          })
+        )
+        .children(`FILM DEFAULT · ${TRANSITION_NAMES[filmDefault]}`),
+      TRANSITION_ORDER.map((transition) =>
+        h.button
+          .key(transition)
+          .attr("type", "button")
+          .attr("role", "menuitemradio")
+          .attr(
+            "aria-checked",
+            Option.getOrUndefined(clip.transitionToNext) === transition
+              ? "true"
+              : "false"
+          )
+          .on(
+            "click",
+            EditorMessage.PickedTransition({
+              timelineClipId: clip.id,
+              transition,
+            })
+          )
+          .children(
+            `${TRANSITION_MARKS[transition]} ${TRANSITION_NAMES[transition]}`
+          )
+      )
+    );
+
+const cutView = (
+  h: H,
+  clip: TimelineClipValue,
+  layout: {
+    readonly atUs: number;
+    readonly filmDefault: TransitionValue;
+    readonly open: boolean;
+    readonly position: number;
+    readonly spanUs: number;
+  }
+) => {
+  const transition = Option.getOrElse(
+    clip.transitionToNext,
+    () => layout.filmDefault
+  );
+
+  const own = Option.isSome(clip.transitionToNext);
+
+  return h.li
+    .key(`cut-${clip.id}`)
+    .class("cut", own && "own", layout.open && "open")
+    .style({ left: percent(layout.atUs, layout.spanUs) })
+    .children(
+      h.button
+        .attr("type", "button")
+        .attr("aria-haspopup", "menu")
+        .attr("aria-expanded", layout.open ? "true" : "false")
+        .attr(
+          "aria-label",
+          `Cut after clip ${layout.position}: ${TRANSITION_NAMES[transition]}${own ? "" : " (film default)"}`
+        )
+        .attr("title", TRANSITION_NAMES[transition])
+        .on("click", EditorMessage.ClickedCut({ timelineClipId: clip.id }))
+        .children(TRANSITION_MARKS[transition]),
+      layout.open && cutMenu(h, clip, layout.filmDefault)
+    );
+};
+
+const musicLane = (
+  h: H,
+  project: ProjectValue,
+  music: MusicPreviewValue | undefined,
+  filmUs: number
+) => {
+  const chosen = Option.getOrUndefined(project.music);
+  const soundLevel = `CLIP SOUND ${Math.round(project.clipSound * 100)} %`;
+
+  if (chosen === undefined || filmUs <= 0) {
+    return h.div.class("lane music").children(
+      h.span.class("name").children("MUSIC"),
+      h.div
+        .class("track")
+        .attr("aria-label", "Music lane")
+        .children(
+          h.span
+            .class("hint empty")
+            .children(
+              `NO MUSIC · ${soundLevel} · PICK A TRACK IN THE MUSIC PANEL →`
+            )
+        )
+    );
+  }
+
+  const title = music?.title ?? chosen.assetId;
+  const lengthUs = music?.durationUs ?? filmUs;
+  const playsUs = Math.min(lengthUs, filmUs);
+  const preparing = music?.preview === "preparing" ? " · PREPARING" : "";
+
+  return h.div.class("lane music").children(
+    h.span.class("name").children("MUSIC"),
+    h.div
+      .class("track")
+      .attr("aria-label", "Music lane")
+      .children(
+        h.span
+          .class("music-clip")
+          .attr(
+            "aria-label",
+            `Music: ${title} at ${Math.round(chosen.gain * 100)} %`
+          )
+          .style({ width: percent(playsUs, filmUs) })
+          .children(
+            h.span
+              .class("name")
+              .children(
+                `${title} · ${Math.round(chosen.gain * 100)} % · ${soundLevel}${preparing}`
+              ),
+            h.span.class("fade").attr("aria-hidden", "true")
+          )
+      )
+  );
+};
+
 const toolbar = (
   h: H,
   model: EditorModelValue,
@@ -191,7 +352,8 @@ export const timeline = (
   model: EditorModelValue,
   project: ProjectValue,
   media: readonly ClipMediaStateValue[],
-  history: EditHistoryValue
+  history: EditHistoryValue,
+  music: MusicPreviewValue | undefined
 ) => {
   const { durationUs, starts } = clipStarts(project);
 
@@ -209,37 +371,60 @@ export const timeline = (
       toolbar(h, model, project, history),
       h.div.class("lane").children(
         h.span.class("name").children("VIDEO"),
-        h.ol
-          .attr("aria-label", "Video lane")
-          .class("track")
-          .onMount(
-            TrackWidth().pipe(
-              Mount.map((width) => EditorMessage.MeasuredTrack({ width }))
+        h.div.class("lanebox").children(
+          h.ol
+            .attr("aria-label", "Video lane")
+            .class("track")
+            .onMount(
+              TrackWidth().pipe(
+                Mount.map((width) => EditorMessage.MeasuredTrack({ width }))
+              )
             )
-          )
-          .on("pointerdown", EditorMessage.ClickedTrack())
-          .children(
-            project.clips.map((clip, index) =>
-              clipView(h, clip, {
-                position: index + 1,
-                selected: clip.id === model.selectedClip,
-                spanUs,
-                startUs: starts.get(clip.id) ?? 0,
-                thumbnail: thumbnailOf(media, clip),
-              })
-            ),
-            project.clips.length === 0 &&
-              h.li
-                .class("hint empty")
-                .children("ADD CLIPS FROM THE FOOTAGE PANEL →"),
-            durationUs > 0 &&
-              h.li
-                .class("playhead")
-                .attr("aria-hidden", "true")
-                .style({
-                  left: percent(Math.min(model.playheadUs, durationUs), spanUs),
+            .on("pointerdown", EditorMessage.ClickedTrack())
+            .children(
+              project.clips.map((clip, index) =>
+                clipView(h, clip, {
+                  position: index + 1,
+                  selected: clip.id === model.selectedClip,
+                  spanUs,
+                  startUs: starts.get(clip.id) ?? 0,
+                  thumbnail: thumbnailOf(media, clip),
                 })
-          )
-      )
+              ),
+              project.clips.length === 0 &&
+                h.li
+                  .class("hint empty")
+                  .children("ADD CLIPS FROM THE FOOTAGE PANEL →"),
+              durationUs > 0 &&
+                h.li
+                  .class("playhead")
+                  .attr("aria-hidden", "true")
+                  .style({
+                    left: percent(
+                      Math.min(model.playheadUs, durationUs),
+                      spanUs
+                    ),
+                  })
+            ),
+          project.clips.length > 1 &&
+            h.ol
+              .class("cuts")
+              .attr("aria-label", "Cuts")
+              .children(
+                project.clips.slice(0, -1).map((clip, index) => {
+                  const next = project.clips[index + 1];
+
+                  return cutView(h, clip, {
+                    atUs: next === undefined ? 0 : (starts.get(next.id) ?? 0),
+                    filmDefault: project.defaultTransition,
+                    open: model.cutMenu === clip.id,
+                    position: index + 1,
+                    spanUs,
+                  });
+                })
+              )
+        )
+      ),
+      musicLane(h, project, music, durationUs)
     );
 };

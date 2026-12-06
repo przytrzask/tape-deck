@@ -265,3 +265,90 @@ export const makeFlashClip = (target: string, clip: FlashClip) => {
     target,
   ]);
 };
+
+const pcm = (file: string) =>
+  bytes("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    file,
+    "-map",
+    "0:a:0",
+    "-ac",
+    "1",
+    "-ar",
+    String(LOUDNESS_RATE),
+    "-f",
+    "s16le",
+    "-",
+  ]);
+
+export const soundLevels = (file: string, windowUs: number) =>
+  Effect.map(pcm(file), (all) => {
+    const view = new DataView(all.buffer, all.byteOffset, all.byteLength);
+    const samples = Math.floor(all.length / 2);
+    const size = Math.max(1, Math.round((windowUs * LOUDNESS_RATE) / 1e6));
+    const levels: number[] = [];
+
+    for (let start = 0; start < samples; start += size) {
+      const end = Math.min(samples, start + size);
+      let sum = 0;
+
+      for (let at = start; at < end; at += 1) {
+        const value = view.getInt16(at * 2, true) / 32_768;
+        sum += value * value;
+      }
+
+      levels.push(Math.sqrt(sum / Math.max(1, end - start)));
+    }
+
+    return levels;
+  });
+
+export interface ToneFile {
+  readonly amplitude: number;
+  readonly hz: number;
+  readonly seconds: number;
+}
+
+export const makeToneFile = (target: string, tone: ToneFile) =>
+  run("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `aevalsrc='${tone.amplitude}*sin(2*PI*${tone.hz}*t)|${tone.amplitude}*sin(2*PI*${tone.hz}*t)':s=48000:d=${tone.seconds}`,
+    "-c:a",
+    "pcm_s16le",
+    "-f",
+    "wav",
+    target,
+  ]);
+
+export interface ColorClip {
+  readonly color: string;
+  readonly fps: number;
+  readonly height: number;
+  readonly seconds: number;
+  readonly width: number;
+}
+
+export const makeColorClip = (target: string, clip: ColorClip) =>
+  run("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `color=c=${clip.color}:s=${clip.width}x${clip.height}:r=${clip.fps}:d=${clip.seconds}`,
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-f",
+    "mp4",
+    target,
+  ]);

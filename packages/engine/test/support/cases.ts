@@ -55,3 +55,12 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
 
 export const goldenFile = (caseId: string, frame: number) =>
   `${caseId}-f${String(frame).padStart(3, "0")}.png`;
+
+export {
+  TRANSITION_CASES,
+  TRANSITION_FIXTURE,
+  TRANSITION_PROGRESS,
+  transitionFile,
+} from "./transition-cases.ts";
+
+export type { TransitionCase } from "./transition-cases.ts";

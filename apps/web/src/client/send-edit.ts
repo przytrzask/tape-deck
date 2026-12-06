@@ -41,6 +41,12 @@ export class SendEdit extends Command.Service<SendEdit>()(
             SetEffectParam: ({ key, uid, value }) =>
               rpc.setEffectParam({ key, projectId, uid, value }),
             SetLook: ({ look }) => rpc.setLook({ look, projectId }),
+            SetMusic: ({ assetId, gain }) =>
+              rpc.setMusic(
+                gain === null
+                  ? { assetId, projectId }
+                  : { assetId, gain, projectId }
+              ),
             SetSettings: ({ _tag, ...settings }) =>
               rpc.setSettings({ ...settings, projectId }),
             SetSound: ({ gain, timelineClipId }) =>
@@ -48,6 +54,12 @@ export class SendEdit extends Command.Service<SendEdit>()(
                 timelineClipId === null
                   ? { gain, projectId }
                   : { gain, projectId, timelineClipId }
+              ),
+            SetTransition: ({ timelineClipId, transition }) =>
+              rpc.setTransition(
+                timelineClipId === null
+                  ? { projectId, transition }
+                  : { projectId, timelineClipId, transition }
               ),
             SplitClip: ({ atUs, timelineClipId }) =>
               rpc.splitClip({ atUs: micros(atUs), projectId, timelineClipId }),

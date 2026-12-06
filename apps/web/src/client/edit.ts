@@ -9,6 +9,7 @@ import {
   PresetName,
   Resolution,
   TimelineClipId,
+  Transition,
   VersionId,
   addClip,
   applyPreset,
@@ -17,8 +18,10 @@ import {
   setClipLook,
   setEffectParam,
   setLook,
+  setMusic,
   setSettings,
   setSound,
+  setTransition,
   splitClip,
   toggleEffect,
   trimClip,
@@ -58,6 +61,10 @@ export const Edits = {
     value: Schema.Finite,
   }),
   SetLook: Schema.TaggedStruct("SetLook", { look: Look }),
+  SetMusic: Schema.TaggedStruct("SetMusic", {
+    assetId: Schema.NullOr(AssetId),
+    gain: Schema.NullOr(Schema.Finite),
+  }),
   SetSettings: Schema.TaggedStruct("SetSettings", {
     aspect: Schema.optionalKey(Aspect),
     fps: Schema.optionalKey(Fps),
@@ -67,6 +74,10 @@ export const Edits = {
   SetSound: Schema.TaggedStruct("SetSound", {
     gain: Schema.NullOr(Schema.Finite),
     timelineClipId: Schema.NullOr(TimelineClipId),
+  }),
+  SetTransition: Schema.TaggedStruct("SetTransition", {
+    timelineClipId: Schema.NullOr(TimelineClipId),
+    transition: Schema.NullOr(Transition),
   }),
   SplitClip: Schema.TaggedStruct("SplitClip", {
     ...SourceFields,
@@ -96,8 +107,10 @@ export const Edit = Schema.Union([
   Edits.SetClipLook,
   Edits.SetEffectParam,
   Edits.SetLook,
+  Edits.SetMusic,
   Edits.SetSettings,
   Edits.SetSound,
+  Edits.SetTransition,
   Edits.SplitClip,
   Edits.ToggleEffect,
   Edits.TrimClip,
@@ -127,12 +140,19 @@ export const tryEdit = (
       SetEffectParam: ({ key, uid, value }) =>
         setEffectParam(project, { key, uid, value }),
       SetLook: ({ look }) => setLook(project, { look }),
+      SetMusic: ({ assetId, gain }) =>
+        setMusic(project, { assetId, gain: gain ?? undefined }),
       SetSettings: ({ _tag, ...settings }) =>
         Result.succeed(setSettings(project, { settings })),
       SetSound: ({ gain, timelineClipId }) =>
         setSound(project, {
           gain,
           timelineClipId: timelineClipId ?? undefined,
+        }),
+      SetTransition: ({ timelineClipId, transition }) =>
+        setTransition(project, {
+          timelineClipId: timelineClipId ?? undefined,
+          transition,
         }),
       SplitClip: ({ atUs, durationUs, fps, timelineClipId }) =>
         splitClip(project, {

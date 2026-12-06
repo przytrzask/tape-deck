@@ -44,6 +44,29 @@ export const framingScale = (
   return wider ? { x: 1, y: ratio } : { x: 1 / ratio, y: 1 };
 };
 
+export const Transition = Schema.Literals([
+  "CUT",
+  "FADE",
+  "TRACKING_GLITCH",
+  "STATIC",
+]).annotate({
+  description:
+    "How one clip changes to the next: `CUT`, `FADE` (to black), `TRACKING_GLITCH` or `STATIC`",
+});
+
+export type TransitionValue = typeof Transition.Type;
+
+export const TransitionIn = Schema.Struct({
+  afterUs: Schema.Finite,
+  beforeUs: Schema.Finite,
+  kind: Transition,
+}).annotate({
+  description:
+    "The transition at a segment's start: it runs from `beforeUs` before the cut to `afterUs` after it",
+});
+
+export type TransitionInValue = typeof TransitionIn.Type;
+
 export const SegmentSchema = Schema.Struct({
   clipId: Schema.String,
   endUs: Schema.Finite,
@@ -52,6 +75,7 @@ export const SegmentSchema = Schema.Struct({
   look: Look,
   source: Schema.String,
   startUs: Schema.Finite,
+  transitionIn: TransitionIn,
   wallStartUs: Schema.Finite,
 });
 
@@ -72,11 +96,13 @@ export interface PlanClip {
   readonly look: Option.Option<LookValue>;
   readonly outUs: number;
   readonly source: string;
+  readonly transitionToNext?: Option.Option<TransitionValue>;
 }
 
 export interface PlanInput {
   readonly aspect: AspectValue;
   readonly clips: readonly PlanClip[];
+  readonly defaultTransition?: TransitionValue;
   readonly fps: number;
   readonly framing: FramingValue;
   readonly look: LookValue;
@@ -94,6 +120,7 @@ export interface Segment {
   readonly look: LookValue;
   readonly source: string;
   readonly startUs: number;
+  readonly transitionIn: TransitionInValue;
   readonly wallStartUs: number;
 }
 
@@ -106,23 +133,101 @@ export interface FilmPlan {
 }
 
 export interface ActiveSegment {
+  readonly atUs: number;
   readonly segment: Segment;
   readonly sourceUs: number;
 }
 
+export interface TransitionMoment {
+  readonly afterUs: number;
+  readonly beforeUs: number;
+  readonly cutUs: number;
+  readonly from: Segment;
+  readonly kind: TransitionValue;
+  readonly progress: number;
+  readonly to: Segment;
+}
+
 const noMedia: ClipMedia = { wallStartUs: Option.none() };
+
+export const NO_TRANSITION: TransitionInValue = {
+  afterUs: 0,
+  beforeUs: 0,
+  kind: "CUT",
+};
+
+export const FADE_SIDE_US = 500_000;
+
+export const TRACKING_GLITCH_SIDE_US = 250_000;
+
+export const STATIC_SIDE_FRAMES = 2;
+
+export const transitionSides = (kind: TransitionValue, fps: number) => {
+  if (kind === "FADE") {
+    return { afterUs: FADE_SIDE_US, beforeUs: FADE_SIDE_US };
+  }
+
+  if (kind === "TRACKING_GLITCH") {
+    return {
+      afterUs: TRACKING_GLITCH_SIDE_US,
+      beforeUs: TRACKING_GLITCH_SIDE_US,
+    };
+  }
+
+  if (kind === "STATIC") {
+    const side = Math.round(
+      (STATIC_SIDE_FRAMES * 1_000_000) / Math.max(1, fps)
+    );
+
+    return { afterUs: side, beforeUs: side };
+  }
+
+  return { afterUs: 0, beforeUs: 0 };
+};
+
+const cutBetween = (
+  kind: TransitionValue,
+  fps: number,
+  fromLengthUs: number,
+  toLengthUs: number
+): TransitionInValue => {
+  const sides = transitionSides(kind, fps);
+  const beforeUs = Math.min(sides.beforeUs, Math.floor(fromLengthUs / 2));
+  const afterUs = Math.min(sides.afterUs, Math.floor(toLengthUs / 2));
+
+  return kind === "CUT" || beforeUs + afterUs <= 0
+    ? NO_TRANSITION
+    : { afterUs, beforeUs, kind };
+};
 
 export const planFilm = (
   input: PlanInput,
   media: (source: string) => ClipMedia = () => noMedia
 ): FilmPlan => {
   const segments: Segment[] = [];
+  const filmDefault = input.defaultTransition ?? "CUT";
   let startUs = 0;
+
+  let previous: { readonly clip: PlanClip; readonly lengthUs: number } | null =
+    null;
 
   for (const clip of input.clips) {
     const lengthUs = Math.max(0, clip.outUs - clip.inUs);
 
     if (lengthUs > 0) {
+      const transitionIn =
+        previous === null
+          ? NO_TRANSITION
+          : cutBetween(
+              Option.getOrElse(
+                previous.clip.transitionToNext ?? Option.none(),
+                () => filmDefault
+              ),
+              input.fps,
+              previous.lengthUs,
+              lengthUs
+            );
+
       segments.push({
         clipId: clip.id,
         endUs: startUs + lengthUs,
@@ -131,12 +236,14 @@ export const planFilm = (
         look: Option.getOrElse(clip.look, () => input.look),
         source: clip.source,
         startUs,
+        transitionIn,
         wallStartUs: Option.getOrElse(
           media(clip.source).wallStartUs,
           () => DEFAULT_STAMP_WALL_US
         ),
       });
       startUs += lengthUs;
+      previous = { clip, lengthUs };
     }
   }
 
@@ -173,15 +280,83 @@ const segmentIndexAt = (plan: FilmPlan, tUs: number) => {
   return -1;
 };
 
+const live = (segment: Segment, tUs: number): ActiveSegment => ({
+  atUs: tUs,
+  segment,
+  sourceUs: segment.inUs + (tUs - segment.startUs),
+});
+
+const held = (segment: Segment, atUs: number): ActiveSegment => ({
+  atUs,
+  segment,
+  sourceUs: segment.inUs + (atUs - segment.startUs),
+});
+
+const momentOf = (
+  from: Segment,
+  to: Segment,
+  tUs: number
+): TransitionMoment | undefined => {
+  const { afterUs, beforeUs, kind } = to.transitionIn;
+  const cutUs = to.startUs;
+
+  if (kind === "CUT" || tUs < cutUs - beforeUs || tUs >= cutUs + afterUs) {
+    return undefined;
+  }
+
+  return {
+    afterUs,
+    beforeUs,
+    cutUs,
+    from,
+    kind,
+    progress: (tUs - (cutUs - beforeUs)) / Math.max(1, beforeUs + afterUs),
+    to,
+  };
+};
+
+export const transitionAt = (
+  plan: FilmPlan,
+  tUs: number
+): TransitionMoment | undefined => {
+  const index = segmentIndexAt(plan, tUs);
+  const segment = plan.segments[index];
+
+  if (segment === undefined) {
+    return undefined;
+  }
+
+  const before = plan.segments[index - 1];
+  const after = plan.segments[index + 1];
+
+  return (
+    (before === undefined ? undefined : momentOf(before, segment, tUs)) ??
+    (after === undefined ? undefined : momentOf(segment, after, tUs))
+  );
+};
+
 export const segmentsAt = (
   plan: FilmPlan,
   tUs: number
 ): readonly ActiveSegment[] => {
   const segment = plan.segments[segmentIndexAt(plan, tUs)];
 
-  return segment === undefined
-    ? []
-    : [{ segment, sourceUs: segment.inUs + (tUs - segment.startUs) }];
+  if (segment === undefined) {
+    return [];
+  }
+
+  const transition = transitionAt(plan, tUs);
+
+  if (transition === undefined) {
+    return [live(segment, tUs)];
+  }
+
+  const partner =
+    transition.to === segment
+      ? held(transition.from, transition.from.endUs - 1)
+      : held(transition.to, transition.to.startUs);
+
+  return [live(segment, tUs), partner];
 };
 
 export const frameIndexAt = (fps: number, tUs: number) =>

@@ -91,6 +91,7 @@ const opened = Effect.gen(function* openEditor() {
   const s = yield* HtmlScene.make(EditorNoDeps, { projectId });
 
   return s
+    .loaded("music", [])
     .loaded("overlays", [])
     .resolve(LoadProject, snapshotOf(twoClips))
     .mounted(EngineStage, StageEvents.Started.make({ renderer: "webgl2" }))

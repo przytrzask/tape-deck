@@ -31,7 +31,20 @@ export const MediaUrl = Schema.Struct({
 
 export const Seek = Schema.Struct({ atUs: Schema.Finite, serial: Schema.Int });
 
+export const ClipGain = Schema.Struct({
+  clipId: Schema.String,
+  gain: Schema.Finite,
+});
+
+export const StageMusic = Schema.Struct({
+  durationUs: Schema.Finite,
+  gain: Schema.Finite,
+  url: Schema.String,
+});
+
 export const StageArgs = {
+  gains: Schema.Array(ClipGain),
+  music: Schema.NullOr(StageMusic),
   overlays: Schema.Array(MediaUrl),
   plan: FilmPlanSchema,
   playing: Schema.Boolean,
@@ -110,6 +123,9 @@ const startPlayback = (args: Args): Playback => ({
 const clamp = (plan: FilmPlan, atUs: number) =>
   Math.max(0, Math.min(atUs, Math.max(0, plan.durationUs - 1)));
 
+const gainOf = (args: Args, clipId: string) =>
+  args.gains.find((entry) => entry.clipId === clipId)?.gain ?? 1;
+
 const tickPlaying = (
   state: Playback,
   frames: PreviewFrames,
@@ -128,7 +144,12 @@ const tickPlaying = (
   }
 
   const { segment, sourceUs } = active;
-  const clock = frames.advance(segment, sourceUs);
+
+  const clock = frames.advance(
+    segment,
+    sourceUs,
+    gainOf(state.args, segment.clipId)
+  );
 
   if (clock !== undefined && clock > sourceUs) {
     state.playheadUs = segment.startUs + (clock - segment.inUs);
@@ -211,6 +232,8 @@ export const EngineStage = Mount.makeStream(
 
           state.args = args;
 
+          frames.setMusic(args.music, args.plan.durationUs);
+
           if (next !== scene) {
             scene = next;
             frames.setMedia(args.sources, args.overlays);
@@ -277,6 +300,8 @@ export const EngineStage = Mount.makeStream(
                 if (state.playing) {
                   tickPlaying(state, frames, emit);
                 }
+
+                frames.followMusic(state.playheadUs, state.playing);
 
                 if (state.playing || state.dirty) {
                   draw(now);

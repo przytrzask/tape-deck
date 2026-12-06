@@ -9,7 +9,7 @@ import type {
   ProjectValue,
   ServerEventValue,
 } from "@tape-deck/domain";
-import { Match, Result, Schema, Stream } from "effect";
+import { Match, Option, Result, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Subscription } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
@@ -18,6 +18,7 @@ import { Edits, applyEdit } from "../client/edit.js";
 import type { EditValue } from "../client/edit.js";
 import { ServerEvents } from "../client/events.js";
 import { LoadProject } from "../client/load-project.js";
+import { ListMusic } from "../client/music.js";
 import { ListOverlays } from "../client/overlays.js";
 import { SendEdit } from "../client/send-edit.js";
 import { EngineStage } from "../features/stage/engine-stage.js";
@@ -33,6 +34,8 @@ import {
 import type { EditorModelValue } from "./editor-state.js";
 import { ExportPanel } from "./export-panel.js";
 import { FootagePanel } from "./footage-panel.js";
+import { musicPanel } from "./music-panel.js";
+import type { MusicList } from "./music-panel.js";
 import {
   chainChips,
   effectDescription,
@@ -60,7 +63,10 @@ const EditorDef = Html.component({
   model: EditorModel,
   name: "Editor",
   props: Schema.Struct({ projectId: ProjectId }),
-  queries: { overlays: { args: () => ({}), query: ListOverlays } },
+  queries: {
+    music: { args: () => ({}), query: ListMusic },
+    overlays: { args: () => ({}), query: ListOverlays },
+  },
 });
 
 const loadCommand = (projectId: typeof ProjectId.Type) =>
@@ -105,7 +111,8 @@ const needsReload = (model: EditorModelValue, event: ServerEventValue) => {
       JobProgress: ({ job }) =>
         job.state === "done" &&
         (server.media.some((media) => media.clipId === job.subject) ||
-          server.overlays.some((overlay) => overlay.assetId === job.subject)),
+          server.overlays.some((overlay) => overlay.assetId === job.subject) ||
+          server.music?.assetId === job.subject),
       ProjectChanged: ({ projectId, revision }) =>
         projectId === server.project.id && revision > server.project.revision,
       VersionsChanged: () => false,
@@ -144,6 +151,21 @@ const stageArgs = (
   project: ProjectValue,
   server: ProjectSnapshotValue
 ) => ({
+  gains: project.clips.map((clip) => ({
+    clipId: clip.id,
+    gain: Option.getOrElse(clip.sound, () => project.clipSound),
+  })),
+  music: Option.match(project.music, {
+    onNone: () => null,
+    onSome: ({ assetId, gain }) =>
+      server.music?.assetId === assetId && server.music.previewUrl !== undefined
+        ? {
+            durationUs: server.music.durationUs ?? 0,
+            gain,
+            url: server.music.previewUrl,
+          }
+        : null,
+  }),
   overlays: server.overlays.flatMap((overlay) =>
     overlay.previewUrl === undefined
       ? []
@@ -221,6 +243,52 @@ const stageView = EditorDef.fragment(
         h.div.class("error").attr("role", "alert").children(model.stageMessage),
       project?.clips.length === 0 &&
         h.p.class("empty").children("ADD CLIPS FROM THE FOOTAGE PANEL →")
+    )
+);
+
+const listOf = <A, E>(
+  result: AsyncResult.AsyncResult<readonly A[], E>,
+  what: string
+) => {
+  const empty: readonly A[] = [];
+
+  return AsyncResult.match(result, {
+    onFailure: ({ cause }) => ({
+      list: empty,
+      note: `${what} unavailable: ${String(cause)}`,
+    }),
+    onInitial: () => ({
+      list: empty,
+      note: `Loading ${what.toLowerCase()}…`,
+    }),
+    onSuccess: ({ value }) => ({ list: value, note: null }),
+  });
+};
+
+const filmPanels = EditorDef.fragment(
+  (
+    h,
+    model: EditorModelValue,
+    project: ProjectValue | undefined,
+    music: MusicList
+  ) =>
+    project === undefined
+      ? []
+      : [
+          settingsPanel(h, project, model.selectedClip),
+          musicPanel(h, project, model.server?.music, music),
+        ]
+);
+
+const timelineOf = EditorDef.fragment(
+  (h, model: EditorModelValue, project: ProjectValue) =>
+    timeline(
+      h,
+      model,
+      project,
+      model.server?.media ?? [],
+      model.server?.history ?? { redo: 0, undo: 0 },
+      model.server?.music
     )
 );
 
@@ -320,6 +388,7 @@ export const EditorNoDeps = EditorDef.make({
         shift: false,
       },
       { key: "s", message: EditorMessage.PressedSplit(), shift: false },
+      { key: "Escape", message: EditorMessage.ClosedCutMenu() },
     ]),
   ],
   update: {
@@ -328,9 +397,14 @@ export const EditorNoDeps = EditorDef.make({
     ClickedBack: ($) => $.emit(EditorEvents.Closed()),
     ClickedChip: ($, { uid }) => $.evolve({ selected: uid }),
     ClickedClip: ($, { timelineClipId }) =>
-      $.evolve({ selectedClip: timelineClipId }),
+      $.evolve({ cutMenu: null, selectedClip: timelineClipId }),
+    ClickedCut: ($, { timelineClipId }) =>
+      $.evolve({
+        cutMenu: $.model.cutMenu === timelineClipId ? null : timelineClipId,
+      }),
+    ClosedCutMenu: ($) => $.evolve({ cutMenu: null }),
     ClickedPlay: ($) => $.evolve({ playing: !$.model.playing }),
-    ClickedTrack: ($) => $.evolve({ selectedClip: null }),
+    ClickedTrack: ($) => $.evolve({ cutMenu: null, selectedClip: null }),
     DraggedClip: ($, { x }) => draggedClip($.model, x),
     DismissedError: ($) => $.evolve({ error: null }),
     FailedEdit: ($, { message }) => {
@@ -401,6 +475,15 @@ export const EditorNoDeps = EditorDef.make({
       $.evolve({
         drafts: [Edits.SetEffectParam.make({ key, uid, value })],
       }),
+    PickedTransition: ($, { timelineClipId, transition }) => {
+      const sent = send(
+        { ...$.model, cutMenu: null },
+        $.props.projectId,
+        Edits.SetTransition.make({ timelineClipId, transition })
+      );
+
+      return $.set(sent.model).run(sent.run);
+    },
     ReceivedServerEvent: ($, { event }) =>
       needsReload($.model, event)
         ? $.evolve({}).run(loadCommand($.props.projectId))
@@ -443,14 +526,8 @@ export const EditorNoDeps = EditorDef.make({
         ? undefined
         : findInstance(look, model.selected)?.effectId;
 
-    const overlays = AsyncResult.match(h.queries.overlays, {
-      onFailure: ({ cause }) => ({
-        list: [],
-        note: `Overlay videos unavailable: ${String(cause)}`,
-      }),
-      onInitial: () => ({ list: [], note: "Loading overlay videos…" }),
-      onSuccess: ({ value }) => ({ list: value, note: null }),
-    });
+    const music = listOf(h.queries.music, "Music");
+    const overlays = listOf(h.queries.overlays, "Overlay videos");
 
     return h.div.class("editor").children(
       header(h, model, project),
@@ -495,8 +572,7 @@ export const EditorNoDeps = EditorDef.make({
             },
           }),
           paramsPanel(h, scope, model.selected, overlays),
-          project !== undefined &&
-            settingsPanel(h, project, model.selectedClip),
+          filmPanels(h, model, project, music),
           ExportPanel(h, { props: { projectId: h.props.projectId } }),
           VersionsPanel(h, {
             onEmit: {
@@ -509,14 +585,7 @@ export const EditorNoDeps = EditorDef.make({
           })
         )
       ),
-      project !== undefined &&
-        timeline(
-          h,
-          model,
-          project,
-          model.server?.media ?? [],
-          model.server?.history ?? { redo: 0, undo: 0 }
-        )
+      project !== undefined && timelineOf(h, model, project)
     );
   },
 });
@@ -524,5 +593,6 @@ export const EditorNoDeps = EditorDef.make({
 export const Editor = EditorNoDeps.pipe(
   Component.provide(LoadProject.layer),
   Component.provide(SendEdit.layer),
-  Component.provide(ListOverlays.layer)
+  Component.provide(ListOverlays.layer),
+  Component.provide(ListMusic.layer)
 );

@@ -1,10 +1,12 @@
 import { Schema } from "effect";
 
-import { OverlayPreview } from "./assets.js";
+import { MusicPreview, OverlayPreview } from "./assets.js";
 import { ClipId, PreviewState, TripId, clipIdOf } from "./footage.js";
 import { AssetId, Micros, ProjectId, Revision } from "./ids.js";
 import { Look } from "./look.js";
-import { Aspect, Framing } from "./plan.js";
+import { Aspect, Framing, Transition } from "./plan.js";
+
+export { Transition } from "./plan.js";
 
 export const Resolution = Schema.Literals(["1080p", "4K"]).annotate({
   description: "The export resolution",
@@ -12,16 +14,6 @@ export const Resolution = Schema.Literals(["1080p", "4K"]).annotate({
 
 export const Fps = Schema.Literals([25, 30, 60]).annotate({
   description: "The film's frame rate",
-});
-
-export const Transition = Schema.Literals([
-  "CUT",
-  "FADE",
-  "TRACKING_GLITCH",
-  "STATIC",
-]).annotate({
-  description:
-    "How one clip changes to the next: `CUT`, `FADE` (to black), `TRACKING_GLITCH` or `STATIC`",
 });
 
 export const Gain = Schema.Finite.check(
@@ -77,7 +69,10 @@ export const TimelineClip = Schema.Struct({
       "The clip's own sound level, or none to use the film's `clipSound`",
   }),
   source: ClipRef,
-  transitionToNext: Schema.Option(Transition),
+  transitionToNext: Schema.Option(Transition).annotate({
+    description:
+      "The transition into the next clip, or none to use the film's `defaultTransition`",
+  }),
 }).annotate({
   description:
     "One clip on the timeline. It plays `source` from `inUs` to `outUs` (microseconds into the footage clip)",
@@ -85,12 +80,18 @@ export const TimelineClip = Schema.Struct({
 
 export type TimelineClipValue = typeof TimelineClip.Type;
 
-export const Music = Schema.Struct({ assetId: AssetId, gain: Gain });
+export const Music = Schema.Struct({ assetId: AssetId, gain: Gain }).annotate({
+  description:
+    "The film's music track: an audio file in the asset folder, played from the film's start at `gain`",
+});
 
 export const Project = Schema.Struct({
   clipSound: Gain,
   clips: Schema.Array(TimelineClip),
-  defaultTransition: Transition,
+  defaultTransition: Transition.annotate({
+    description:
+      "The transition at every cut whose clip does not set its own `transitionToNext`",
+  }),
   id: ProjectId,
   look: Look,
   music: Schema.Option(Music),
@@ -151,6 +152,12 @@ export type EditHistoryValue = typeof EditHistory.Type;
 export const ProjectSnapshot = Schema.Struct({
   history: EditHistory,
   media: Schema.Array(ClipMediaState),
+  music: Schema.optionalKey(
+    MusicPreview.annotate({
+      description:
+        "The preview state and length of the project's music track, when it has one",
+    })
+  ),
   overlays: Schema.Array(OverlayPreview).annotate({
     description:
       "The preview state of every overlay video the project's looks use",

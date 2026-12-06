@@ -19,6 +19,8 @@ export interface CachePaths {
   readonly exportWorkUrl: (projectId: string, name: string) => string;
   readonly exportsDir: (projectId: string) => string;
   readonly mediaRoot: string;
+  readonly musicDir: (assetId: string) => string;
+  readonly musicUrl: (assetId: string, name: string) => string;
   readonly overlayDir: (assetId: string) => string;
   readonly overlayUrl: (assetId: string, name: string) => string;
   readonly projectDir: (projectId: string) => string;
@@ -45,6 +47,9 @@ export const cachePaths = (path: Path.Path, dataDir: string): CachePaths => {
     exportsDir: (projectId) =>
       path.join(dataDir, "projects", projectId, EXPORTS_SEGMENT),
     mediaRoot,
+    musicDir: (assetId) => path.join(mediaRoot, "music", ...assetId.split("/")),
+    musicUrl: (assetId, name) =>
+      `${MEDIA_PREFIX}/music/${assetId.split("/").map(encodeURIComponent).join("/")}/${name}`,
     overlayDir: (assetId) =>
       path.join(mediaRoot, "overlays", ...assetId.split("/")),
     overlayUrl: (assetId, name) =>

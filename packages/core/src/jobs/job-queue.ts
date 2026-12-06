@@ -48,6 +48,7 @@ const KINDS: readonly JobKindValue[] = [
   "prepare",
   "thumbnails",
   "overlay",
+  "music",
   "export",
 ];
 

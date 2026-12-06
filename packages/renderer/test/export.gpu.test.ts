@@ -8,18 +8,23 @@ import {
   createProject,
   listExports,
   listVersions,
+  setMusic,
   setSound,
+  setTransition,
   startExport,
   trimClip,
 } from "@tape-deck/core";
-import { Micros, ProjectId, clipIdOf } from "@tape-deck/domain";
+import { AssetId, Micros, ProjectId, clipIdOf } from "@tape-deck/domain";
 import {
   FIXTURE_TRIP,
   FixtureFootage,
   frameLumas,
   inspectMp4,
   loudestUs,
+  makeColorClip,
   makeFlashClip,
+  makeToneFile,
+  soundLevels,
 } from "@tape-deck/media/testing";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 
@@ -41,13 +46,25 @@ const FLASH_IN_FRAMES = 15;
 
 const projectId = ProjectId.make("export-film");
 
+const WHITE_FILE = "white.mp4";
+
+const MUSIC = "Music/01_Band_Long_Song.wav";
+
 const host = Layer.unwrap(
   Effect.gen(function* makeHost() {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { root } = yield* FixtureFootage;
     const dataDir = yield* fs.makeTempDirectoryScoped();
+    const assetsDir = yield* fs.makeTempDirectoryScoped();
     const flashTrip = path.join(root, FLASH_TRIP);
+
+    yield* fs.makeDirectory(path.join(assetsDir, "Music"));
+    yield* makeToneFile(path.join(assetsDir, MUSIC), {
+      amplitude: 0.5,
+      hz: 440,
+      seconds: 20,
+    });
 
     yield* fs.makeDirectory(flashTrip, { recursive: true });
     yield* makeFlashClip(path.join(flashTrip, FLASH_FILE), {
@@ -57,6 +74,13 @@ const host = Layer.unwrap(
       height: 180,
       width: 320,
     });
+    yield* makeColorClip(path.join(flashTrip, WHITE_FILE), {
+      color: "white",
+      fps: FPS,
+      height: 180,
+      seconds: 1,
+      width: 320,
+    });
 
     return Layer.merge(
       CoreServices,
@@ -64,7 +88,7 @@ const host = Layer.unwrap(
     ).pipe(
       Layer.provideMerge(
         TapeDeckConfig.configLayer({
-          assetsDir: Option.none(),
+          assetsDir: Option.some(assetsDir),
           dataDir,
           footageDir: Option.some(root),
           host: "127.0.0.1",
@@ -168,6 +192,82 @@ describe.skipIf(!GPU_TESTS)("@gpu export", () => {
           id: exported?.versionId,
           label: "exported v1",
         });
+      }).pipe(Effect.scoped, Effect.provide(host))
+  );
+});
+
+const TRANSITIONS_ID = ProjectId.make("transitions-film");
+
+const whiteFilm = Effect.gen(function* makeWhiteFilm() {
+  yield* createProject.handler({ id: TRANSITIONS_ID, name: "Transitions" });
+
+  for (let index = 0; index < 3; index += 1) {
+    yield* addClip.handler({
+      clipId: clipIdOf(FLASH_TRIP, WHITE_FILE),
+      projectId: TRANSITIONS_ID,
+    });
+  }
+
+  const withDefault = yield* setTransition.handler({
+    projectId: TRANSITIONS_ID,
+    transition: "STATIC",
+  });
+
+  const [first] = withDefault.project.clips;
+
+  if (first !== undefined) {
+    yield* setTransition.handler({
+      projectId: TRANSITIONS_ID,
+      timelineClipId: first.id,
+      transition: "FADE",
+    });
+  }
+
+  return yield* setMusic.handler({
+    assetId: AssetId.make(MUSIC),
+    gain: 1,
+    projectId: TRANSITIONS_ID,
+  });
+});
+
+describe.skipIf(!GPU_TESTS)("@gpu export with transitions and music", () => {
+  it.effect(
+    "fade to black on its cut, snow on the STATIC cut, and music for exactly the film's length, faded out at its end",
+    () =>
+      Effect.gen(function* exportsTransitions() {
+        yield* whiteFilm;
+
+        const job = yield* startExport.handler({ projectId: TRANSITIONS_ID });
+        const finished = yield* JobQueue.use((jobs) => jobs.await(job.id));
+
+        expect(finished.message).toBeUndefined();
+        expect(finished.state).toBe("done");
+
+        const [exported] = yield* listExports.handler({
+          projectId: TRANSITIONS_ID,
+        });
+
+        const file = exported?.file ?? "";
+        const facts = yield* inspectMp4(file);
+        const lumas = yield* frameLumas(file);
+        const levels = yield* soundLevels(file, 50_000);
+
+        expect(facts.video.frames).toBe(3 * FPS);
+        expect(
+          Math.abs((facts.audio?.durationUs ?? 0) - facts.video.durationUs)
+        ).toBeLessThanOrEqual(1e6 / FPS);
+        expect(lumas[5]).toBeGreaterThan(200);
+        expect(lumas[FPS]).toBeLessThan(12);
+        expect(lumas[FPS - 8]).toBeLessThan(lumas[5] ?? 0);
+        expect(lumas[FPS - 8]).toBeGreaterThan(lumas[FPS] ?? 0);
+        expect(lumas[FPS + 20]).toBeGreaterThan(200);
+        expect(lumas[2 * FPS - 1]).toBeLessThan(200);
+        expect(lumas[2 * FPS]).toBeLessThan(200);
+        expect(lumas[2 * FPS + 1]).toBeLessThan(200);
+        expect(lumas[2 * FPS - 1]).toBeGreaterThan(40);
+        expect(lumas[2 * FPS + 4]).toBeGreaterThan(200);
+        expect(levels[10] ?? 0).toBeGreaterThan(0.25);
+        expect(levels.at(-1) ?? 1).toBeLessThan(0.02);
       }).pipe(Effect.scoped, Effect.provide(host))
   );
 });

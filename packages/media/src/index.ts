@@ -15,13 +15,34 @@ export type { ExportCopyRequest } from "./export-copy.js";
 
 export {
   AUDIO_BITRATE,
+  MUSIC_FADE_US,
   mixAudio,
   mixAudioArgs,
   mixFilter,
   mixInputs,
+  musicSpan,
 } from "./mix-audio.js";
 
-export type { MixRequest, MixSegment, MixSound } from "./mix-audio.js";
+export type {
+  MixMusic,
+  MixRequest,
+  MixSegment,
+  MixSound,
+  MusicSpan,
+} from "./mix-audio.js";
+
+export {
+  MUSIC_BITRATE,
+  MUSIC_PREVIEW_FILE,
+  MUSIC_PREVIEW_PART,
+  audioInfoFrom,
+  audioProbeCommand,
+  musicPreviewArgs,
+  prepareMusicPreview,
+  probeAudio,
+} from "./music.js";
+
+export type { AudioInfo, MusicPreviewRequest } from "./music.js";
 
 export {
   PREVIEW_EDGE,

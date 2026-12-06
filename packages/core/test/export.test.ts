@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AssetId,
   Micros,
   ProjectId,
   clipIdOf,
@@ -12,6 +13,8 @@ import {
   FIXTURE_TRIP,
   FixtureFootage,
   inspectMp4,
+  makeToneFile,
+  soundLevels,
 } from "@tape-deck/media/testing";
 import {
   Context,
@@ -33,7 +36,9 @@ import {
   addClip,
   createProject,
   getProject,
+  setMusic,
   setSound,
+  setTransition,
   trimClip,
 } from "../src/handlers/edits.js";
 import { listExports, startExport } from "../src/handlers/render.js";
@@ -126,12 +131,25 @@ const fakeRenderer = Layer.effect(
   })
 );
 
-const host = (hang: boolean) =>
+const MUSIC = "Music/01_Band_Long_Song.wav";
+
+const host = (hang: boolean, music = false) =>
   Layer.unwrap(
     Effect.gen(function* makeHost() {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const { root } = yield* FixtureFootage;
       const dataDir = yield* fs.makeTempDirectoryScoped();
+      const assetsDir = yield* fs.makeTempDirectoryScoped();
+
+      if (music) {
+        yield* fs.makeDirectory(path.join(assetsDir, "Music"));
+        yield* makeToneFile(path.join(assetsDir, MUSIC), {
+          amplitude: 0.5,
+          hz: 440,
+          seconds: 20,
+        });
+      }
 
       const fake: Fake = {
         hang,
@@ -142,7 +160,7 @@ const host = (hang: boolean) =>
       };
 
       const config = TapeDeckConfig.configLayer({
-        assetsDir: Option.none(),
+        assetsDir: music ? Option.some(assetsDir) : Option.none(),
         dataDir,
         footageDir: Option.some(root),
         host: "127.0.0.1",
@@ -324,6 +342,45 @@ describe("export job", () => {
           yield* fs.exists(cachePaths(path, dataDir).exportWorkDir(projectId))
         ).toBe(false);
       }).pipe(Effect.scoped, Effect.provide(host(false)))
+  );
+
+  it.effect(
+    "mixes the music under the clip sound for exactly the film's length, faded out at its end",
+    () =>
+      Effect.gen(function* exportsMusic() {
+        const project = yield* film;
+
+        yield* setTransition.handler({ projectId, transition: "FADE" });
+        yield* setMusic.handler({
+          assetId: AssetId.make(MUSIC),
+          gain: 1,
+          projectId,
+        });
+
+        const finished = yield* awaitJob(
+          yield* startExport.handler({ projectId })
+        );
+
+        expect(finished).toMatchObject({ state: "done" });
+
+        const [exported] = yield* listExports.handler({ projectId });
+        const facts = yield* inspectMp4(exported?.file ?? "");
+        const levels = yield* soundLevels(exported?.file ?? "", 50_000);
+
+        const filmUs = project.clips.reduce(
+          (sum, clip) => sum + clip.outUs - clip.inUs,
+          0
+        );
+
+        expect(
+          Math.abs((facts.audio?.durationUs ?? 0) - facts.video.durationUs)
+        ).toBeLessThanOrEqual(1e6 / 30);
+        expect(Math.abs(facts.video.durationUs - filmUs)).toBeLessThanOrEqual(
+          1e6 / 30
+        );
+        expect(levels[4] ?? 0).toBeGreaterThan(0.2);
+        expect(levels.at(-1) ?? 1).toBeLessThan(0.05);
+      }).pipe(Effect.scoped, Effect.provide(host(false, true)))
   );
 
   it.effect(

@@ -13,6 +13,7 @@ import {
   setClipLook,
   setLook,
   setSettings,
+  setTransition,
   snapToFrame,
   splitClip,
   trimClip,
@@ -53,6 +54,12 @@ const Step = Schema.Union([
   Schema.TaggedStruct("Move", { pick: Pick, to: Pick }),
   Schema.TaggedStruct("Remove", { pick: Pick }),
   Schema.TaggedStruct("OwnLook", { pick: Pick }),
+  Schema.TaggedStruct("Transition", {
+    pick: Pick,
+    transition: Schema.NullOr(
+      Schema.Literals(["CUT", "FADE", "TRACKING_GLITCH", "STATIC"])
+    ),
+  }),
 ]);
 
 type StepValue = typeof Step.Type;
@@ -115,6 +122,10 @@ const run = (project: ProjectValue, step: StepValue): ProjectValue =>
             look: Option.some(ownLookOf(project)),
             timelineClipId: clip.id,
           })
+        ),
+      Transition: ({ pick, transition }) =>
+        onClip(project, pick, (clip) =>
+          setTransition(project, { timelineClipId: clip.id, transition })
         ),
       Remove: ({ pick }) =>
         onClip(project, pick, (clip) =>
@@ -195,7 +206,7 @@ describe("timeline edits", () => {
   );
 
   it.effect.prop(
-    "split a clip into two that last as long as it did and keep its look and sound",
+    "split a clip into two that last as long as it did, keep its look and sound, and keep its transition on the second part",
     { at: Fraction, pick: Pick, steps: Steps },
     ({ at, pick, steps }) =>
       Effect.sync(() => {
@@ -229,6 +240,8 @@ describe("timeline edits", () => {
         expect(first?.outUs).toBe(second?.inUs);
         expect(onFrame(first?.outUs ?? -1, sourceOf(clip))).toBe(true);
         expect([first?.sound, second?.sound]).toEqual([clip.sound, clip.sound]);
+        expect(first?.transitionToNext).toEqual(Option.none());
+        expect(second?.transitionToNext).toEqual(clip.transitionToNext);
         expect(Option.isSome(first?.look ?? Option.none())).toBe(
           Option.isSome(clip.look)
         );

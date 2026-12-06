@@ -18,7 +18,15 @@ export {
   frameLumas,
   inspectMp4,
   loudestUs,
+  makeColorClip,
   makeFlashClip,
+  makeToneFile,
+  soundLevels,
 } from "./testing/inspect-mp4.js";
 
-export type { FlashClip, Mp4Facts } from "./testing/inspect-mp4.js";
+export type {
+  ColorClip,
+  FlashClip,
+  Mp4Facts,
+  ToneFile,
+} from "./testing/inspect-mp4.js";

@@ -41,8 +41,10 @@ export {
   setClipLook,
   setEffectParam,
   setLook,
+  setMusic,
   setSettings,
   setSound,
+  setTransition,
   snapshotOf,
   splitClip,
   toggleEffect,
@@ -50,9 +52,11 @@ export {
   undo,
 } from "./handlers/edits.js";
 
-export { listOverlays } from "./handlers/assets.js";
+export { listMusic, listOverlays } from "./handlers/assets.js";
 
-export { Assets, isOverlayVideo } from "./assets/assets.js";
+export { Assets, isMusicFile, isOverlayVideo } from "./assets/assets.js";
+
+export type { MusicFile } from "./assets/assets.js";
 
 export { PROJECT_FILE, ProjectStore } from "./projects/project-store.js";
 

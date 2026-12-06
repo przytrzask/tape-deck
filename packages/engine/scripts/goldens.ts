@@ -4,6 +4,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { Harness } from "../test/support/harness.ts";
 import { encodePng } from "../test/support/png.ts";
+import {
+  TRANSITION_CASES,
+  TRANSITION_PROGRESS,
+  transitionFile,
+} from "../test/support/transition-cases.ts";
 
 const FRAMES = [0, 45, 90];
 
@@ -60,6 +65,17 @@ thead th { color: #fff; }
 <thead><tr><th>LOOK</th>${FRAMES.map((frame) => `<th>FRAME ${frame}</th>`).join("")}${withPoc ? "<th>POC</th>" : ""}</tr></thead>
 ${cells}
 </table>
+<p>Transitions: a cut from fixture frame 59 into fixture frame 30 (the second clip starts 1 s earlier in the footage), at these points of the transition window.</p>
+<table>
+<thead><tr><th>TRANSITION</th>${TRANSITION_PROGRESS.map((progress) => `<th>P = ${progress}</th>`).join("")}</tr></thead>
+${TRANSITION_CASES.map(
+  (transition) =>
+    `<tr><th>${transition.label}</th>${TRANSITION_PROGRESS.map(
+      (progress) =>
+        `<td><img src="${transitionFile(transition.id, progress)}"></td>`
+    ).join("")}</tr>`
+).join("\n")}
+</table>
 `;
 };
 
@@ -108,6 +124,27 @@ const program = Effect.gen(function* writeGoldens() {
     }
 
     yield* Effect.log(`Wrote ${golden.id} (${golden.origin})`);
+  }
+
+  for (const transition of TRANSITION_CASES) {
+    const shots = yield* harness.renderTransition({
+      progress: TRANSITION_PROGRESS,
+      secondSteps: transition.secondSteps,
+      steps: transition.steps,
+      transition: transition.transition,
+    });
+
+    for (const [index, shot] of shots.entries()) {
+      yield* fs.writeFile(
+        path.join(
+          outDir,
+          transitionFile(transition.id, TRANSITION_PROGRESS[index] ?? 0)
+        ),
+        encodePng(shot)
+      );
+    }
+
+    yield* Effect.log(`Wrote ${transition.id}`);
   }
 
   const sheetFile = path.join(outDir, "index.html");

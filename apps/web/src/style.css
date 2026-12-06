@@ -724,3 +724,134 @@ button.on {
 .exports a:hover {
   text-decoration: underline;
 }
+
+.lanebox {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.cuts {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.cut {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  width: 16px;
+  margin-left: -8px;
+  pointer-events: auto;
+}
+
+.cut > button {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+  color: #fff;
+  background: repeating-linear-gradient(0deg, #777 0 2px, #1a1a1a 2px 4px);
+  border: 1px solid #000;
+  border-radius: 2px;
+  text-shadow: 0 0 3px #000;
+  cursor: pointer;
+}
+
+.cut.own > button {
+  background: repeating-linear-gradient(0deg, #ddd 0 2px, #333 2px 4px);
+}
+
+.cut.open > button {
+  outline: 1px solid var(--hi);
+}
+
+.cut-menu {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 4px;
+  transform: translateX(-50%);
+  z-index: 4;
+}
+
+.cut-menu button {
+  padding: 4px 8px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.cut-menu button:hover {
+  background: #2a2a2a;
+}
+
+.cut-menu button[aria-checked="true"] {
+  color: var(--hi);
+  background: #333;
+}
+
+.lane.music {
+  height: 34px;
+  margin-top: 6px;
+}
+
+.lane.music .track {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #1e1e1e;
+  border-radius: 3px;
+}
+
+.lane.music .empty {
+  color: var(--dim);
+}
+
+.music-clip {
+  position: relative;
+  overflow: hidden;
+  margin: 4px 0;
+  background: repeating-linear-gradient(90deg, #3b5c3b 0 2px, #1d2a1d 2px 4px);
+  border-radius: 3px;
+}
+
+.music-clip .name {
+  position: absolute;
+  display: block;
+  width: auto;
+  top: 50%;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  font-size: 9px;
+  color: #fff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000;
+  transform: translateY(-50%);
+}
+
+.music-clip .fade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 12%;
+  max-width: 60px;
+  background: linear-gradient(90deg, transparent, #000c);
+}

@@ -10,8 +10,10 @@ import {
   setClipLook as setClipLookEdit,
   setEffectParam as setEffectParamEdit,
   setLook as setLookEdit,
+  setMusic as setMusicEdit,
   setSettings as setSettingsEdit,
   setSound as setSoundEdit,
+  setTransition as setTransitionEdit,
   slugOf,
   splitClip as splitClipEdit,
   toggleEffect as toggleEffectEdit,
@@ -35,8 +37,10 @@ import {
   setClipLookContract,
   setEffectParamContract,
   setLookContract,
+  setMusicContract,
   setSettingsContract,
   setSoundContract,
+  setTransitionContract,
   splitClipContract,
   toggleEffectContract,
   trimClipContract,
@@ -74,7 +78,25 @@ export const snapshotOf = (project: ProjectValue) =>
       project,
     };
 
-    return snapshot;
+    if (Option.isNone(project.music)) {
+      return snapshot;
+    }
+
+    const music = yield* assets.musicPreview(project.music.value.assetId);
+
+    return { ...snapshot, music };
+  });
+
+const prepareMusic = (project: ProjectValue) =>
+  Option.match(project.music, {
+    onNone: () => Effect.void,
+    onSome: (music) =>
+      Assets.use((assets) =>
+        assets.prepareMusic(music.assetId).pipe(
+          Effect.tapError((failure) => Effect.logWarning(failure.message)),
+          Effect.ignore
+        )
+      ),
   });
 
 const prepareOverlays = (project: ProjectValue) =>
@@ -88,7 +110,7 @@ const prepareOverlays = (project: ProjectValue) =>
         ),
       { concurrency: 1, discard: true }
     )
-  );
+  ).pipe(Effect.andThen(prepareMusic(project)));
 
 const lookEdit = <E>(
   projectId: string,
@@ -302,6 +324,36 @@ export const setSettings = implement(
     plainEdit(projectId, (project) =>
       plain(setSettingsEdit(project, { settings }))
     )
+);
+
+export const setTransition = implement(
+  setTransitionContract,
+  ({ projectId, timelineClipId, transition }) =>
+    plainEdit(projectId, (project) =>
+      setTransitionEdit(project, { timelineClipId, transition })
+    )
+);
+
+export const setMusic = implement(
+  setMusicContract,
+  ({ assetId, gain, projectId }) =>
+    Effect.gen(function* setMusicHandler() {
+      const store = yield* ProjectStore;
+      const assets = yield* Assets;
+
+      if (assetId !== null) {
+        yield* store.get(projectId);
+        yield* assets.checkMusic(assetId);
+      }
+
+      const saved = yield* store.update(projectId, (project) =>
+        setMusicEdit(project, { assetId, gain })
+      );
+
+      yield* prepareMusic(saved);
+
+      return yield* snapshotOf(saved);
+    })
 );
 
 const historyStep = (projectId: string, direction: HistoryStep) =>

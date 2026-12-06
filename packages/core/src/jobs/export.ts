@@ -24,7 +24,7 @@ import type {
   ProjectValue,
 } from "@tape-deck/domain";
 import { makeExportCopy, mixAudio } from "@tape-deck/media";
-import type { ClipInfoValue, MixSegment } from "@tape-deck/media";
+import type { ClipInfoValue, MixMusic, MixSegment } from "@tape-deck/media";
 import {
   Clock,
   DateTime,
@@ -229,6 +229,23 @@ const awaitPreview = (assetId: typeof AssetId.Type) =>
         );
   });
 
+const musicOf = (project: ProjectValue) =>
+  Effect.gen(function* musicOfEffect(): Effect.fn.Return<
+    MixMusic | null,
+    AssetNotFound | AssetsUnavailable | DataFolderFailed,
+    Assets
+  > {
+    if (Option.isNone(project.music) || project.music.value.gain <= 0) {
+      return null;
+    }
+
+    const { assetId, gain } = project.music.value;
+    const assets = yield* Assets;
+    const found = yield* assets.musicFile(assetId);
+
+    return { durationUs: found.durationUs, file: found.path, gain };
+  });
+
 export const exportWork = (project: ProjectValue) => (report: JobReport) =>
   Effect.gen(function* runExport() {
     const fs = yield* FileSystem.FileSystem;
@@ -281,6 +298,14 @@ export const exportWork = (project: ProjectValue) => (report: JobReport) =>
     yield* Effect.forEach(overlaysOf(project), awaitPreview, {
       discard: true,
     }).pipe(
+      Effect.tapError(waiting(report, 0)),
+      Effect.retry({
+        schedule: Schedule.spaced(RETRY_EVERY),
+        while: whileUnavailable,
+      })
+    );
+
+    const music = yield* musicOf(project).pipe(
       Effect.tapError(waiting(report, 0)),
       Effect.retry({
         schedule: Schedule.spaced(RETRY_EVERY),
@@ -389,6 +414,7 @@ export const exportWork = (project: ProjectValue) => (report: JobReport) =>
 
     yield* mixAudio(
       {
+        music,
         output: part,
         samples: filmSamples(frames, fps),
         segments: mixSegments(project, plan, sounds),

@@ -18,7 +18,14 @@ export interface MixSegment {
   readonly startUs: number;
 }
 
+export interface MixMusic {
+  readonly durationUs: number;
+  readonly file: string;
+  readonly gain: number;
+}
+
 export interface MixRequest {
+  readonly music?: MixMusic | null;
   readonly output: string;
   readonly samples: number;
   readonly segments: readonly MixSegment[];
@@ -26,6 +33,8 @@ export interface MixRequest {
 }
 
 export const AUDIO_BITRATE = "192k";
+
+export const MUSIC_FADE_US = 3_000_000;
 
 const sampleAt = (us: number) => Math.round((us * AUDIO_RATE) / 1_000_000);
 
@@ -39,10 +48,55 @@ const gainText = (gain: number) => String(Math.round(gain * 10_000) / 10_000);
 const audible = (segment: MixSegment) =>
   segment.sound !== null && segment.gain > 0;
 
-export const mixInputs = (request: MixRequest): readonly string[] =>
-  request.segments.flatMap((segment) =>
-    audible(segment) && segment.sound !== null ? [segment.sound.file] : []
+const musicOf = (request: MixRequest) =>
+  request.music !== undefined &&
+  request.music !== null &&
+  request.music.gain > 0 &&
+  request.music.durationUs > 0
+    ? request.music
+    : undefined;
+
+export interface MusicSpan {
+  readonly fadeSamples: number;
+  readonly fadeStart: number;
+  readonly playSamples: number;
+}
+
+export const musicSpan = (music: MixMusic, filmSamples: number): MusicSpan => {
+  const playSamples = Math.max(
+    0,
+    Math.min(sampleAt(music.durationUs), filmSamples)
   );
+
+  const fadeSamples = Math.min(
+    sampleAt(MUSIC_FADE_US),
+    Math.floor(playSamples / 2)
+  );
+
+  return { fadeSamples, fadeStart: playSamples - fadeSamples, playSamples };
+};
+
+export const mixInputs = (request: MixRequest): readonly string[] => {
+  const music = musicOf(request);
+
+  return [
+    ...request.segments.flatMap((segment) =>
+      audible(segment) && segment.sound !== null ? [segment.sound.file] : []
+    ),
+    ...(music === undefined ? [] : [music.file]),
+  ];
+};
+
+const musicChain = (music: MixMusic, input: number, filmSamples: number) => {
+  const span = musicSpan(music, filmSamples);
+
+  const fade =
+    span.fadeSamples > 0
+      ? `,afade=t=out:ss=${span.fadeStart}:ns=${span.fadeSamples}`
+      : "";
+
+  return `[${input}:a]atrim=end_sample=${span.playSamples},asetpts=PTS-STARTPTS,${FORMAT},volume=${gainText(music.gain)}${fade},apad=whole_len=${filmSamples},atrim=end_sample=${filmSamples}[music]`;
+};
 
 export const mixFilter = (request: MixRequest) => {
   let input = 1;
@@ -63,16 +117,25 @@ export const mixFilter = (request: MixRequest) => {
   });
 
   const ends = `apad=whole_len=${request.samples},atrim=end_sample=${request.samples}`;
+  const music = musicOf(request);
+  const clips = music === undefined ? "aout" : "clips";
 
-  if (parts.length === 0) {
-    return `${silence(request.samples)},${ends}[aout]`;
+  const clipSound =
+    parts.length === 0
+      ? [`${silence(request.samples)},${ends}[${clips}]`]
+      : [
+          ...parts,
+          `${request.segments.map((_, index) => `[s${index}]`).join("")}concat=n=${parts.length}:v=0:a=1,${FORMAT},${ends}[${clips}]`,
+        ];
+
+  if (music === undefined) {
+    return clipSound.join(";");
   }
 
-  const labels = request.segments.map((_, index) => `[s${index}]`).join("");
-
   return [
-    ...parts,
-    `${labels}concat=n=${parts.length}:v=0:a=1,${FORMAT},${ends}[aout]`,
+    ...clipSound,
+    musicChain(music, input, request.samples),
+    `[clips][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,${FORMAT},${ends}[aout]`,
   ].join(";");
 };
 

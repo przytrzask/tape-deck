@@ -20,6 +20,35 @@ export interface MediaUrl {
   readonly url: string;
 }
 
+export interface PreviewMusic {
+  readonly durationUs: number;
+  readonly gain: number;
+  readonly url: string;
+}
+
+export const MUSIC_FADE_US = 3_000_000;
+
+export const musicLevel = (
+  music: PreviewMusic,
+  filmUs: number,
+  tUs: number
+) => {
+  const playsUs = Math.min(
+    music.durationUs > 0 ? music.durationUs : filmUs,
+    filmUs
+  );
+
+  const fadeUs = Math.min(MUSIC_FADE_US, playsUs / 2);
+
+  if (tUs >= playsUs || playsUs <= 0) {
+    return 0;
+  }
+
+  const fade = fadeUs <= 0 ? 1 : Math.min(1, (playsUs - tUs) / fadeUs);
+
+  return Math.max(0, Math.min(1, music.gain * fade));
+};
+
 const frameCentre = (sourceUs: number) =>
   (frameIndexAt(PREVIEW_FPS, sourceUs) + 0.5) / PREVIEW_FPS;
 
@@ -38,12 +67,26 @@ const makeVideo = (url: string, loop: boolean, onChange: () => void) => {
   return video;
 };
 
-const resume = (video: HTMLVideoElement, onChange: () => void) => {
-  // oxlint-disable-next-line promise/prefer-await-to-then -- play() rejects when a pause interrupts it; the frame loop asks again on the next tick, so the rejection only marks the frame dirty
-  video.play().catch(onChange);
+const rejectedPlay =
+  (onChange: () => void, onBlocked: () => void) =>
+  (rejection: DOMException) => {
+    if (rejection.name === "NotAllowedError") {
+      onBlocked();
+    }
+
+    onChange();
+  };
+
+const resume = (
+  video: HTMLMediaElement,
+  onChange: () => void,
+  onBlocked: () => void = onChange
+) => {
+  // oxlint-disable-next-line promise/prefer-await-to-then -- play() rejects with a DOMException when a pause interrupts it or the browser blocks sound without a click; the frame loop asks again on the next tick
+  video.play().catch(rejectedPlay(onChange, onBlocked));
 };
 
-const unload = (video: HTMLVideoElement) => {
+const unload = (video: HTMLMediaElement) => {
   video.pause();
   video.removeAttribute("src");
   video.load();
@@ -54,8 +97,12 @@ export class PreviewFrames implements FrameSource {
   readonly #onChange: () => void;
   readonly #overlays = new Map<string, HTMLVideoElement>();
   readonly #videos = new Map<string, HTMLVideoElement>();
+  #music: HTMLAudioElement | undefined;
+  #musicArgs: PreviewMusic | null = null;
+  #filmUs = 0;
   #overlayUrls = new Map<string, string>();
   #playing = false;
+  #soundBlocked = false;
   #sourceUrls = new Map<string, string>();
   #wantsHistory = false;
 
@@ -74,6 +121,61 @@ export class PreviewFrames implements FrameSource {
         unload(video);
         this.#overlays.delete(asset);
       }
+    }
+  }
+
+  setMusic(music: PreviewMusic | null, filmUs: number) {
+    this.#filmUs = filmUs;
+
+    if (music?.url !== this.#musicArgs?.url && this.#music !== undefined) {
+      unload(this.#music);
+      this.#music = undefined;
+    }
+
+    this.#musicArgs = music;
+  }
+
+  followMusic(tUs: number, playing: boolean) {
+    const music = this.#musicArgs;
+
+    if (music === null) {
+      return;
+    }
+
+    if (this.#music === undefined) {
+      const audio = document.createElement("audio");
+
+      audio.preload = "auto";
+      audio.src = music.url;
+      this.#music = audio;
+    }
+
+    const audio = this.#music;
+    const level = musicLevel(music, this.#filmUs, tUs);
+    const wanted = tUs / 1_000_000;
+
+    audio.volume = level;
+
+    if (!playing || level <= 0 || this.#soundBlocked) {
+      if (!audio.paused) {
+        audio.pause();
+      }
+
+      return;
+    }
+
+    if (audio.readyState < READY) {
+      return;
+    }
+
+    if (Math.abs(audio.currentTime - wanted) > DRIFT_S) {
+      audio.currentTime = wanted;
+    }
+
+    if (audio.paused) {
+      resume(audio, this.#onChange, () => {
+        this.#soundBlocked = true;
+      });
     }
   }
 
@@ -97,6 +199,8 @@ export class PreviewFrames implements FrameSource {
       ]) {
         video.pause();
       }
+
+      this.#music?.pause();
     }
   }
 
@@ -143,7 +247,24 @@ export class PreviewFrames implements FrameSource {
     }
   }
 
-  advance(segment: Segment, sourceUs: number): number | undefined {
+  #listen(video: HTMLVideoElement, gain: number) {
+    for (const other of this.#videos.values()) {
+      if (other !== video) {
+        other.muted = true;
+      }
+    }
+
+    const level = Math.max(0, Math.min(1, gain));
+    const muted = this.#soundBlocked || level <= 0;
+
+    if (video.muted !== muted) {
+      video.muted = muted;
+    }
+
+    video.volume = level;
+  }
+
+  advance(segment: Segment, sourceUs: number, gain = 0): number | undefined {
     const video = this.#video(segment.source);
 
     if (video === undefined) {
@@ -152,12 +273,17 @@ export class PreviewFrames implements FrameSource {
 
     const wanted = sourceUs / 1_000_000;
 
+    this.#listen(video, gain);
+
     if (video.paused) {
       if (Math.abs(video.currentTime - wanted) > DRIFT_S) {
         video.currentTime = wanted;
       }
 
-      resume(video, this.#onChange);
+      resume(video, this.#onChange, () => {
+        this.#soundBlocked = true;
+        video.muted = true;
+      });
 
       return undefined;
     }
@@ -299,6 +425,11 @@ export class PreviewFrames implements FrameSource {
       ...this.#overlays.values(),
     ]) {
       unload(video);
+    }
+
+    if (this.#music !== undefined) {
+      unload(this.#music);
+      this.#music = undefined;
     }
 
     this.#videos.clear();

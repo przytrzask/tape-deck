@@ -3,9 +3,15 @@ import {
   frameTimeUs,
   overlayTimeUs,
   segmentsAt,
+  transitionAt,
 } from "@tape-deck/domain";
-import type { FilmPlan, Segment } from "@tape-deck/domain";
-import { EFFECTS_BY_ID, ghostDepth, ghostWindowStart } from "@tape-deck/engine";
+import type { ActiveSegment, FilmPlan, Segment } from "@tape-deck/domain";
+import {
+  EFFECTS_BY_ID,
+  ghostDepth,
+  ghostWindowStart,
+  transitionPass,
+} from "@tape-deck/engine";
 import type { FrameSource } from "@tape-deck/engine";
 import { Effect, Option } from "effect";
 import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from "mediabunny";
@@ -192,13 +198,29 @@ export class ExportFrames implements FrameSource {
   }
 
   needs(tUs: number): readonly FrameRequest[] {
-    const [active] = segmentsAt(this.#plan, tUs);
+    const [active, other] = segmentsAt(this.#plan, tUs);
 
     if (active === undefined) {
       return [];
     }
 
+    const transition = transitionAt(this.#plan, tUs);
+
+    const mixesBoth =
+      transition !== undefined &&
+      transitionPass(transition.kind)?.both === true;
+
+    return [
+      ...this.#segmentNeeds(active, true),
+      ...(mixesBoth && other !== undefined
+        ? this.#segmentNeeds(other, false)
+        : []),
+    ];
+  }
+
+  #segmentNeeds(active: ActiveSegment, withHistory: boolean) {
     const { segment } = active;
+    const tUs = active.atUs;
     const effects = segment.look.effects.filter((effect) => effect.enabled);
     const sourceUrl = this.#sourceUrls.get(segment.source);
     const wanted: FrameRequest[] = [];
@@ -228,6 +250,10 @@ export class ExportFrames implements FrameSource {
     }
 
     overlaysAt(tUs, effects);
+
+    if (!withHistory) {
+      return wanted;
+    }
 
     const { fps } = this.#plan;
     const frame = frameIndexAt(fps, tUs);

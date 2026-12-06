@@ -1,7 +1,7 @@
 import { byId } from "@poc/effects.js";
 import { Engine } from "@poc/engine.js";
 import type { PocInstance } from "@poc/engine.js";
-import { frameTimeUs, lookFromSteps } from "@tape-deck/domain";
+import { NO_TRANSITION, frameTimeUs, lookFromSteps } from "@tape-deck/domain";
 import type { LookStep, Segment } from "@tape-deck/domain";
 import { Option } from "effect";
 
@@ -23,6 +23,7 @@ const segment: Segment = {
   look: { effects: [] },
   source: "fixture/clip.mp4",
   startUs: 0,
+  transitionIn: NO_TRANSITION,
   wallStartUs: FIXTURE.wallStartUs,
 };
 

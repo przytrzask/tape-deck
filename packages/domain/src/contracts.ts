@@ -1,7 +1,7 @@
 import { defineContract } from "@tape-deck/capability/contract";
 import { Schema } from "effect";
 
-import { OverlaySummary } from "./assets.js";
+import { MusicSummary, OverlaySummary } from "./assets.js";
 import { EffectId } from "./effects.js";
 import { AssetNotFound } from "./errors/asset-not-found.js";
 import { AssetsUnavailable } from "./errors/assets-unavailable.js";
@@ -30,7 +30,7 @@ import {
 import { AssetId, Micros, ProjectId, Revision } from "./ids.js";
 import { ClipPreview, Job, JobId } from "./jobs.js";
 import { Look } from "./look.js";
-import { Aspect, Framing } from "./plan.js";
+import { Aspect, Framing, Transition } from "./plan.js";
 import { PresetName } from "./presets.js";
 import {
   Fps,
@@ -270,7 +270,7 @@ export const trimClipContract = defineContract("trimClip", {
 
 export const splitClipContract = defineContract("splitClip", {
   description:
-    "Split one timeline clip in two at `atUs` (microseconds into the footage clip, snapped to its nearest frame). Both parts get new ids and keep the clip's look, sound and transition; an OWN LOOK is copied with new uids.",
+    "Split one timeline clip in two at `atUs` (microseconds into the footage clip, snapped to its nearest frame). Both parts get new ids and keep the clip's look and sound; an OWN LOOK is copied with new uids. The second part keeps the clip's transition into the next clip, and the new cut between the parts uses the film's default transition.",
   failure: sourceEditFailure,
   input: projectInput({ atUs: Micros, timelineClipId: TimelineClipId }),
   output: ProjectSnapshot,
@@ -305,6 +305,28 @@ export const setSoundContract = defineContract("setSound", {
   input: projectInput({
     gain: Schema.NullOr(Gain),
     timelineClipId: Schema.optionalKey(TimelineClipId),
+  }),
+  output: ProjectSnapshot,
+});
+
+export const setTransitionContract = defineContract("setTransition", {
+  description:
+    "Set a tape transition: `CUT`, `FADE` (0.5 s to black and 0.5 s back), `TRACKING_GLITCH` (the picture tears and rolls into the next clip for 0.5 s) or `STATIC` (4 frames of snow). Without `timelineClipId` it sets the film's default, used at every cut whose clip has none. With it, it sets the cut after that clip; `transition: null` returns that cut to the film's default. Transitions sit on the cut and never change the film's length; a window is shortened to half of a short clip.",
+  failure: editFailure,
+  input: projectInput({
+    timelineClipId: Schema.optionalKey(TimelineClipId),
+    transition: Schema.NullOr(Transition),
+  }),
+  output: ProjectSnapshot,
+});
+
+export const setMusicContract = defineContract("setMusic", {
+  description:
+    "Set the film's one music track: an audio file from listMusic, played from the film's start under `gain` (1 as recorded, up to 2). Clip sound plays under it at the film's clip sound level. Music longer than the film fades out at the film's end; shorter music fades out at its own end and the rest plays with clip sound only. `assetId: null` removes the music. Leaving out `gain` keeps the current level (1 for a new track). Its browser preview copy starts preparing.",
+  failure: lookEditFailure,
+  input: projectInput({
+    assetId: Schema.NullOr(AssetId),
+    gain: Schema.optionalKey(Gain),
   }),
   output: ProjectSnapshot,
 });
@@ -345,6 +367,15 @@ export const listOverlaysContract = defineContract("listOverlays", {
   failure: Schema.Union([AssetsUnavailable, DataFolderFailed]),
   input: Schema.Struct({}),
   output: Schema.Array(OverlaySummary),
+});
+
+export const listMusicContract = defineContract("listMusic", {
+  annotations: { idempotent: true, readOnly: true },
+  description:
+    "List the audio files in the asset folder that can be the film's music (today the ElleAzar songs, each with an instrumental version), sorted by path, with each one's length and a readable title. Sound effects (folders named SFX) are left out. Use an id with setMusic. Fails with AssetsUnavailable when TAPEDECK_ASSETS_DIR is missing or not mounted.",
+  failure: Schema.Union([AssetsUnavailable, DataFolderFailed]),
+  input: Schema.Struct({}),
+  output: Schema.Array(MusicSummary),
 });
 
 export const listVersionsContract = defineContract("listVersions", {
@@ -430,10 +461,13 @@ export const contracts = [
   moveClipContract,
   setClipLookContract,
   setSoundContract,
+  setTransitionContract,
+  setMusicContract,
   setSettingsContract,
   undoContract,
   redoContract,
   listOverlaysContract,
+  listMusicContract,
   listVersionsContract,
   saveVersionContract,
   restoreVersionContract,

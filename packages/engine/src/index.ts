@@ -30,4 +30,8 @@ export {
 
 export { drawStamp } from "./stamp.js";
 
+export { TRANSITIONS, transitionPass } from "./transitions/index.js";
+
+export type { TransitionDef } from "./transitions/index.js";
+
 export type { StampContext } from "./stamp.js";

@@ -1,4 +1,4 @@
-import { listOverlays } from "./handlers/assets.js";
+import { listMusic, listOverlays } from "./handlers/assets.js";
 import {
   addClip,
   applyPreset,
@@ -10,8 +10,10 @@ import {
   setClipLook,
   setEffectParam,
   setLook,
+  setMusic,
   setSettings,
   setSound,
+  setTransition,
   splitClip,
   toggleEffect,
   trimClip,
@@ -56,10 +58,13 @@ export const capabilities = [
   moveClip,
   setClipLook,
   setSound,
+  setTransition,
+  setMusic,
   setSettings,
   undo,
   redo,
   listOverlays,
+  listMusic,
   listVersions,
   saveVersion,
   restoreVersion,

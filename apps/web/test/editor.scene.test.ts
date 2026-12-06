@@ -51,6 +51,11 @@ const snapshotOf = (project: ProjectValue): ProjectSnapshotValue => ({
 
 const stageOf = (project: ProjectValue) =>
   EngineStage({
+    gains: project.clips.map((clip) => ({
+      clipId: clip.id,
+      gain: project.clipSound,
+    })),
+    music: null,
     overlays: [],
     plan: planProject(project, snapshotOf(project).media),
     playing: false,
@@ -78,6 +83,7 @@ const opened = Effect.gen(function* openEditor() {
   const s = yield* HtmlScene.make(EditorNoDeps, { projectId });
 
   return s
+    .loaded("music", [])
     .loaded("overlays", [])
     .resolve(LoadProject, snapshotOf(withClip))
     .expectMount(stageOf(withClip))
