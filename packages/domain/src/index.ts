@@ -208,6 +208,7 @@ export {
   Gain,
   Music,
   Project,
+  FilmTimeline,
   ProjectSnapshot,
   Resolution,
   Settings,
@@ -221,6 +222,7 @@ export type {
   ClipMediaStateValue,
   EditHistoryValue,
   ClipRefValue,
+  FilmTimelineValue,
   ProjectSnapshotValue,
   ProjectValue,
   SettingsValue,
@@ -277,7 +279,7 @@ export {
 
 export type { Preset, PresetNameValue } from "./presets.js";
 
-export { planProject } from "./film.js";
+export { filmTimeline, planProject } from "./film.js";
 
 export {
   BRIGHT_OVERLAY,

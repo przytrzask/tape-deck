@@ -4,6 +4,7 @@ import {
   applyPreset as applyPresetEdit,
   clipRefId,
   createProject as newProject,
+  filmTimeline,
   looksOf,
   moveClip as moveClipEdit,
   removeClip as removeClipEdit,
@@ -69,13 +70,16 @@ export const snapshotOf = (project: ProjectValue) =>
     const assets = yield* Assets;
     const store = yield* ProjectStore;
 
+    const media = yield* footage.media(
+      project.clips.map((clip) => clipRefId(clip.source))
+    );
+
     const snapshot: ProjectSnapshotValue = {
       history: yield* store.history(project.id),
-      media: yield* footage.media(
-        project.clips.map((clip) => clipRefId(clip.source))
-      ),
+      media,
       overlays: yield* assets.overlayPreviews(overlaysOf(project)),
       project,
+      timeline: filmTimeline(project, media),
     };
 
     if (Option.isNone(project.music)) {

@@ -149,6 +149,25 @@ export const EditHistory = Schema.Struct({
 
 export type EditHistoryValue = typeof EditHistory.Type;
 
+export const FilmTimeline = Schema.Struct({
+  clips: Schema.Array(
+    Schema.Struct({
+      endUs: Micros,
+      startUs: Micros,
+      timelineClipId: TimelineClipId,
+    })
+  ).annotate({
+    description:
+      "Where each timeline clip plays, in film time, in timeline order: from `startUs` up to `endUs`. Pass a time inside it as getStill's `tUs`",
+  }),
+  durationUs: Micros.annotate({ description: "The film's length" }),
+}).annotate({
+  description:
+    "The film as it plays: its length and each clip's place in film time (transitions never change either)",
+});
+
+export type FilmTimelineValue = typeof FilmTimeline.Type;
+
 export const ProjectSnapshot = Schema.Struct({
   history: EditHistory,
   media: Schema.Array(ClipMediaState),
@@ -163,6 +182,7 @@ export const ProjectSnapshot = Schema.Struct({
       "The preview state of every overlay video the project's looks use",
   }),
   project: Project,
+  timeline: Schema.optionalKey(FilmTimeline),
 }).annotate({
   description:
     "A project as saved, with the preview state of every footage clip and overlay video it uses",

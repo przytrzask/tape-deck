@@ -407,7 +407,7 @@ export const restoreVersionContract = defineContract("restoreVersion", {
 export const getStillContract = defineContract("getStill", {
   annotations: { idempotent: true, readOnly: true },
   description:
-    "Render one frame of the film at `tUs` (film time in microseconds) with its looks, on the host, the way an export renders it, and return it as a JPEG (inline, as a file on the host and as a URL under /media/stills/). Use it to check a look on snow, faces or night shots before exporting. `versionId` renders a saved version instead of the current project; `width` sets the size of the long edge (default 1280). Missing preview copies are made first, which can take a minute.",
+    "Render one frame of the film at `tUs` (film time in microseconds) with its looks, on the host, the way an export renders it, and return it as a JPEG (inline, as a file on the host and as a URL under /media/stills/). Use it to check a look on snow, faces or night shots before exporting; every project snapshot's `timeline` gives each clip's `startUs`/`endUs` in film time. `versionId` renders a saved version instead of the current project; `width` sets the size of the long edge (default 1280). Missing preview copies are made first, which can take a minute.",
   failure: Schema.Union([...projectFailures, VersionNotFound, RenderFailed]),
   input: projectInput({
     tUs: Micros,
