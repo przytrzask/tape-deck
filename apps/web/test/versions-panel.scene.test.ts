@@ -19,7 +19,7 @@ const versions = Schema.decodeSync(
     clips: 4,
     filmUs: 42_000_000,
     id: "0002-before-restoring-0001-agent-first-cut",
-    label: "before restoring 0001-agent-first-cut",
+    label: "before restoring 0001 · agent: first cut",
     number: 2,
     projectId,
     revision: 12,
@@ -59,7 +59,7 @@ describe("VersionsPanel", () => {
       s.loaded("versions", versions)
         .expect(items)
         .toHaveCount(2)
-        .expect(Locator.text("before restoring 0001-agent-first-cut"))
+        .expect(Locator.text("before restoring 0001 · agent: first cut"))
         .toExist()
         .click(restore("agent: first cut"))
         .emitted(VersionsPanelEvents.Restore({ versionId: firstCut.id }));

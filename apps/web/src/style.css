@@ -644,3 +644,47 @@ button.on {
 .pbtns button {
   flex: 1;
 }
+
+.version-form {
+  display: flex;
+  gap: 6px;
+  padding: 0 14px 8px;
+}
+
+.version-form .filter {
+  min-width: 0;
+}
+
+.versions {
+  margin: 0;
+  padding: 0 14px 10px;
+  list-style: none;
+}
+
+.versions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+
+.version-label {
+  overflow-wrap: anywhere;
+}
+
+.version-label .num {
+  color: var(--dim);
+}
+
+.versions .hint {
+  grid-column: 1;
+  font-size: 10px;
+}
+
+.versions .restore {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 3px 8px;
+}

@@ -63,8 +63,13 @@ export const AGENT_IDLE: VersionsOptions = {
   sweepEvery: "1 minute",
 };
 
+const LABEL_LIMIT = 120;
+
 export const restoredLabel = (version: VersionSummaryValue) =>
-  `before restoring ${version.id}`;
+  `before restoring ${String(version.number).padStart(4, "0")} · ${version.label}`.slice(
+    0,
+    LABEL_LIMIT
+  );
 
 export class Versions extends Context.Service<
   Versions,

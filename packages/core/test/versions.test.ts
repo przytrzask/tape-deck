@@ -208,7 +208,7 @@ describe("versions", () => {
         const versions = yield* listVersions.handler({ projectId });
 
         expect(versions.map((version) => version.label)).toEqual([
-          `before restoring ${first.id}`,
+          "before restoring 0001 · agent: first cut",
           "agent: first cut",
         ]);
 
@@ -216,6 +216,24 @@ describe("versions", () => {
 
         expect(sameContent(back, tweaked)).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(host))
+  );
+
+  it.effect("a restore of a version with the longest label still lists", () =>
+    Effect.gen(function* keepsLabelsInBounds() {
+      yield* started;
+
+      const longest = yield* saveVersion.handler({
+        label: "a".repeat(120),
+        projectId,
+      });
+
+      yield* restoreVersion.handler({ projectId, versionId: longest.id });
+
+      const [replaced] = yield* listVersions.handler({ projectId });
+
+      expect(replaced?.label).toHaveLength(120);
+      expect(replaced?.label).toMatch(/^before restoring 0001 · a+$/u);
+    }).pipe(Effect.scoped, Effect.provide(host))
   );
 
   it.effect("announce every saved version on /events", () =>
