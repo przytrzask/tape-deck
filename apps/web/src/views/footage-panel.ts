@@ -1,12 +1,14 @@
 import { ClipId, Job, TripId } from "@tape-deck/domain";
 import type { ClipSummaryValue } from "@tape-deck/domain";
-import { DateTime, Schema, Stream } from "effect";
+import { Cause, DateTime, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ListClips } from "../client/clips.js";
 import { ServerEvents } from "../client/events.js";
+import { footageOffline } from "../client/footage-offline.js";
+import type { FootageRequestFailedValue } from "../client/footage-offline.js";
 import { ListTrips } from "../client/trips.js";
 import { timecode } from "./stage-panel.js";
 
@@ -104,9 +106,37 @@ export const FootagePanelNoDeps = Html.component({
   view: (h, model) => {
     const used = new Set<string>(h.props.used);
 
+    const failure = (cause: Cause.Cause<FootageRequestFailedValue>) =>
+      Option.match(footageOffline(cause), {
+        onNone: () =>
+          h.p
+            .class("alert")
+            .attr("role", "alert")
+            .children(
+              Option.match(Cause.findErrorOption(cause), {
+                onNone: () => String(cause),
+                onSome: (error) => error.message,
+              })
+            ),
+        onSome: (offline) =>
+          h.div
+            .class("offline")
+            .attr("role", "alert")
+            .attr("aria-label", "Footage folder not available")
+            .children(
+              h.p
+                .class("offline-title")
+                .children("Footage folder not available"),
+              h.p
+                .class("hint")
+                .children(
+                  `${offline.folder} · retrying every 10 seconds. Prepared clips and saved projects keep working.`
+                )
+            ),
+      });
+
     const trips = AsyncResult.match(h.queries.trips, {
-      onFailure: ({ cause }) =>
-        h.p.class("alert").attr("role", "alert").children(String(cause)),
+      onFailure: ({ cause }) => failure(cause),
       onInitial: () => h.p.class("hint").children("Loading trips…"),
       onSuccess: ({ value }) =>
         h.ul
@@ -132,8 +162,7 @@ export const FootagePanelNoDeps = Html.component({
     });
 
     const clips = AsyncResult.match(h.queries.clips, {
-      onFailure: ({ cause }) =>
-        h.p.class("alert").attr("role", "alert").children(String(cause)),
+      onFailure: ({ cause }) => failure(cause),
       onInitial: () =>
         h.p
           .class("hint")

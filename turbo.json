@@ -178,7 +178,9 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/README.md",
-        "$TURBO_ROOT$/scripts/make-fixture-footage.sh"
+        "$TURBO_ROOT$/scripts/make-fixture-footage.sh",
+        "$TURBO_ROOT$/deploy/macos/**",
+        "$TURBO_ROOT$/.env.schema"
       ]
     },
     "@tape-deck/cli#build": {

@@ -37,6 +37,8 @@ Stills (`getStill`) and exports (`startExport`, then `listExports`) render in a 
 
 `tapedeck mcp` serves the tools over stdio for agents on the host.
 
+To run it as a service that starts with the host and restarts after a crash, see [docs/host.md](docs/host.md) (`scripts/install-service.sh`).
+
 ## Check it
 
 ```sh

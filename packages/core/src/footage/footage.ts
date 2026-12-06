@@ -37,11 +37,13 @@ import type {
 import {
   Context,
   DateTime,
+  Deferred,
   Effect,
   FileSystem,
   Layer,
   Option,
   Path,
+  Ref,
   Schema,
   Semaphore,
 } from "effect";
@@ -109,6 +111,8 @@ const unreadableFolder =
       folder,
       message: `Footage folder not available: ${folder} cannot be read (${cause.message}). Prepared clips and saved projects keep working. Fix: mount the footage folder and try again.`,
     });
+
+export const FOOTAGE_ANSWER = "10 seconds";
 
 const previewState = (ready: boolean, preparing: boolean) => {
   if (ready) {
@@ -196,6 +200,38 @@ export class Footage extends Context.Service<
         Effect.orElseSucceed((): readonly VideoEncoder[] => ["libx264"])
       );
 
+      const rootListing = yield* Ref.make(
+        Option.none<Deferred.Deferred<readonly string[], string>>()
+      );
+
+      const rootLock = yield* Semaphore.make(1);
+
+      const readRoot = (folder: string) =>
+        rootLock
+          .withPermit(
+            Effect.gen(function* readRootEffect() {
+              const running = yield* Ref.get(rootListing);
+
+              if (Option.isSome(running)) {
+                return running.value;
+              }
+
+              const listing = yield* Deferred.make<readonly string[], string>();
+
+              yield* Ref.set(rootListing, Option.some(listing));
+              yield* fs.readDirectory(folder).pipe(
+                Effect.mapError((cause) => cause.message),
+                Effect.exit,
+                Effect.flatMap((exit) => Deferred.done(listing, exit)),
+                Effect.ensuring(Ref.set(rootListing, Option.none())),
+                Effect.forkDetach
+              );
+
+              return listing;
+            })
+          )
+          .pipe(Effect.flatMap(Deferred.await));
+
       const footageRoot = Effect.gen(function* footageRootEffect() {
         if (Option.isNone(footageDir)) {
           return yield* new FootageUnavailable({
@@ -213,15 +249,23 @@ export class Footage extends Context.Service<
             message: `Footage folder not available: ${folder} ${why}. Prepared clips and saved projects keep working. Fix: mount the NAS (or the drive that holds the footage) and try again.`,
           });
 
-        const names = yield* fs
-          .readDirectory(folder)
-          .pipe(
-            Effect.mapError((cause) =>
-              unavailable(
-                `cannot be read (${cause.message}); it is missing or not mounted`
-              )
+        const names = yield* readRoot(folder).pipe(
+          Effect.mapError((cause) =>
+            unavailable(
+              `cannot be read (${cause}); it is missing or not mounted`
             )
-          );
+          ),
+          Effect.timeoutOrElse({
+            duration: FOOTAGE_ANSWER,
+            orElse: () =>
+              Effect.fail(
+                new FootageUnavailable({
+                  folder,
+                  message: `Footage folder not available: ${folder} did not answer within ${FOOTAGE_ANSWER}. A hung network share does this, and so does a macOS service the first time it reads a network volume, while it waits for permission. Prepared clips and saved projects keep working. Fix: on the host, allow node under System Settings → Privacy & Security → Files & Folders → Network Volumes (or answer the prompt on screen), or remount the share.`,
+                })
+              ),
+          })
+        );
 
         if (!names.some((name) => !name.startsWith("."))) {
           return yield* unavailable(

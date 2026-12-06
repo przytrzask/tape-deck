@@ -61,7 +61,8 @@ The base Effect plugin owns diagnostic severity. Child configs may add exact `al
 - **`pnpm --filter @tape-deck/engine test`**: Engine pixel goldens and repeatability in headless Chromium (`playwright-core`, `--use-angle=metal` on macOS). They need a GPU; `TAPEDECK_GPU_TESTS=off` skips them (CI sets it). A real-GPU check fails the suite when Chromium falls back to SwiftShader
 - **`pnpm --filter @tape-deck/renderer test`**: The `@gpu` host renderer tests (`getStill` and a 3-clip export through Playwright Chromium and the built `render.html`, checked with ffprobe: frame count, constant step, avc1 High, AAC, A/V within one frame, a flash on its frame). **`pnpm --filter @tape-deck/web test`** also runs the `ExportFrames` pixel test (Mediabunny decode of an H.264 copy of `TestFrames` against the engine goldens, through `@tape-deck/engine/testing`). Both need a GPU and skip with `TAPEDECK_GPU_TESTS=off`; they run only on the Mac mini (and in its pre-commit hook), never in CI
 - **`pnpm --filter @tape-deck/engine goldens -- --poc <vhs-memories/app>`**: Rewrite the engine goldens and `packages/engine/test/goldens/index.html`. `--poc` also rewrites the goldens that come from the POC engine and the POC column of the contact sheet; without it those goldens are kept
-- **`pnpm e2e`**: Build, start `tapedeck serve` on a free port with a fresh data folder under `.e2e/data/`, and run `e2e/*.e2e.ts`
+- **`pnpm e2e`**: Build, start `tapedeck serve` on a free port with a fresh data folder under `.e2e/data/`, and run `e2e/*.e2e.ts`; then run `e2e/offline/*.e2e.ts` (`e2e.offline.config.ts`) on a server of its own, because those tests take the fixture footage folder away
+- **`scripts/install-service.sh`** / **`scripts/uninstall-service.sh`**: Install or remove `tapedeck serve` as a macOS LaunchAgent (see `docs/host.md`)
 - **`pnpm typecheck`** / **`pnpm typecheck:fast`** / **`pnpm typecheck:tsc`**: strict effect-tsrs / fast tsrs / patched tsc
 - **`pnpm bump:checkers`**: Bump both checker pins and run parity; never commits
 - **`pnpm vendor:agent-sources`**: Shallow-clone Effect and effect-solutions source mirrors into `.agent_sources/`
@@ -72,7 +73,9 @@ Run `pnpm fix` only when you intend to rewrite files. Finish with `pnpm turbo ru
 
 ## Configuration
 
-`.env.schema` declares `TAPEDECK_FOOTAGE_DIR`, `TAPEDECK_ASSETS_DIR`, `TAPEDECK_DATA_DIR`, `TAPEDECK_HOST` (default `127.0.0.1`) and `TAPEDECK_PORT` (default `5177`). `TapeDeckConfig` in `packages/core/src/config.ts` reads them through Effect `Config`; tests use `TapeDeckConfig.configLayer`. `TAPEDECK_DATA_DIR` is required by every command that touches projects; the footage and asset folders are optional until the phases that read them. `pnpm cli` runs through `varlock run`, so `.env.local` applies.
+`.env.schema` declares `TAPEDECK_FOOTAGE_DIR`, `TAPEDECK_ASSETS_DIR`, `TAPEDECK_DATA_DIR`, `TAPEDECK_HOST` (default `127.0.0.1`) and `TAPEDECK_PORT` (default `5177`). `TapeDeckConfig` in `packages/core/src/config.ts` reads them through Effect `Config`; tests use `TapeDeckConfig.configLayer`. `TAPEDECK_DATA_DIR` is required by every command that touches projects. The footage and asset folders are optional for development: a missing, empty or unanswering (10 s) footage folder answers `FootageUnavailable`, and the server keeps running. `APP_ENV=production` (the host service) makes varlock require all three folders. `pnpm cli` runs through `varlock run`, so `.env.local` applies.
+
+The host service (`docs/host.md`): `scripts/install-service.sh` renders `deploy/macos/com.tapedeck.serve.plist` into `~/Library/LaunchAgents` (`--label`, `--env-file`, `--skip-build`, `--dry-run`), and launchd runs `deploy/macos/tapedeck-service.sh`, which validates `~/.config/tapedeck/.env` with varlock and `exec`s `node apps/cli/dist/cli.js serve`. `scripts/uninstall-service.sh` removes it. Never leave a test service installed: use a test label and port, then uninstall it.
 
 ## Fence (cheating is uncomfortable)
 

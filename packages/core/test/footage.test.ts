@@ -17,6 +17,7 @@ import {
   Context,
   DateTime,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Match,
@@ -26,9 +27,10 @@ import {
   Schema,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 
 import { TapeDeckConfig } from "../src/config.js";
-import { Footage } from "../src/footage/footage.js";
+import { FOOTAGE_ANSWER, Footage } from "../src/footage/footage.js";
 import { JobQueue } from "../src/jobs/job-queue.js";
 import { CoreServices } from "../src/services.js";
 
@@ -90,6 +92,42 @@ const environment = (footage: "fixture" | "unset" | "empty") =>
   ).pipe(
     Layer.provideMerge(CountingSpawner),
     Layer.provideMerge(SpawnedLayer),
+    Layer.provideMerge(FixtureFootage.layer),
+    Layer.provideMerge(NodeServices.layer)
+  );
+
+const hungEnvironment = (count: Ref.Ref<number>) =>
+  Layer.unwrap(
+    Effect.gen(function* makeHungEnvironment() {
+      const real = yield* FileSystem.FileSystem;
+      const { root } = yield* FixtureFootage;
+      const dataDir = yield* real.makeTempDirectoryScoped();
+
+      const hung = FileSystem.FileSystem.of({
+        ...real,
+        readDirectory: (target, options) =>
+          target === root
+            ? Effect.andThen(
+                Ref.update(count, (n) => n + 1),
+                Effect.never
+              )
+            : real.readDirectory(target, options),
+      });
+
+      return CoreServices.pipe(
+        Layer.provideMerge(
+          TapeDeckConfig.configLayer({
+            assetsDir: Option.none(),
+            dataDir,
+            footageDir: Option.some(root),
+            host: "127.0.0.1",
+            port: 5177,
+          })
+        ),
+        Layer.provide(Layer.succeed(FileSystem.FileSystem, hung))
+      );
+    })
+  ).pipe(
     Layer.provideMerge(FixtureFootage.layer),
     Layer.provideMerge(NodeServices.layer)
   );
@@ -372,6 +410,39 @@ describe("Footage", () => {
         expect(unset.message).toContain("TAPEDECK_FOOTAGE_DIR");
         expect(empty._tag).toBe("FootageUnavailable");
         expect(empty.message).toContain("not mounted");
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "answers FootageUnavailable when the share hangs, and never stacks a second read behind the hung one",
+    () =>
+      Effect.gen(function* hungShare() {
+        const count = yield* Ref.make(0);
+        const services = yield* Layer.build(hungEnvironment(count));
+        const footage = Context.get(services, Footage);
+
+        const first = yield* Effect.forkChild(Effect.flip(footage.listTrips));
+
+        const second = yield* Effect.forkChild(
+          Effect.flip(footage.listClips(trip))
+        );
+
+        yield* TestClock.adjust(FOOTAGE_ANSWER);
+
+        const failures = [yield* Fiber.join(first), yield* Fiber.join(second)];
+
+        const third = yield* Effect.forkChild(Effect.flip(footage.listTrips));
+
+        yield* TestClock.adjust(FOOTAGE_ANSWER);
+        failures.push(yield* Fiber.join(third));
+
+        for (const failure of failures) {
+          expect(failure._tag).toBe("FootageUnavailable");
+          expect(failure.message).toContain("did not answer within");
+          expect(failure.message).toContain("Fix:");
+        }
+
+        expect(yield* Ref.get(count)).toBe(1);
       }).pipe(Effect.scoped)
   );
 

@@ -938,3 +938,20 @@ button.on {
   max-width: 60px;
   background: linear-gradient(90deg, transparent, #000c);
 }
+
+.offline {
+  margin: 6px 14px;
+  padding: 8px 10px;
+  border: 1px solid #a60;
+  background: #2a1a00;
+}
+
+.offline-title {
+  color: #fc6;
+  font-weight: bold;
+  letter-spacing: 0.08em;
+}
+
+.offline .hint {
+  padding: 4px 0 0;
+}

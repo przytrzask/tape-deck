@@ -2,7 +2,7 @@ import { web } from "@e2e-dev/web";
 import type { E2EConfig } from "e2e";
 
 export default {
-  tests: "e2e/**/*.e2e.ts",
+  tests: "e2e/*.e2e.ts",
   targets: [
     {
       app: {

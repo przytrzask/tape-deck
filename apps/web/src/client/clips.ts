@@ -2,17 +2,19 @@ import { TripClips, TripId } from "@tape-deck/domain";
 import { Effect } from "effect";
 import { Query } from "effect/ui";
 
-import { RequestFailed } from "./request-failed.js";
+import {
+  FootageRequestFailed,
+  retryWhileOffline,
+  toFootageFailure,
+} from "./footage-offline.js";
 import { TapeDeckRpc } from "./rpc.js";
-
-const failed = (cause: { readonly message: string }) =>
-  new RequestFailed({ message: cause.message });
 
 export class ListClips extends Query.Service<ListClips>()(
   "tape-deck/ListClips",
   {
     args: { trip: TripId },
-    error: RequestFailed,
+    error: FootageRequestFailed,
+    refetchInterval: retryWhileOffline,
     staleTime: "30 seconds",
     success: TripClips,
   }
@@ -22,7 +24,7 @@ export class ListClips extends Query.Service<ListClips>()(
       const rpc = yield* TapeDeckRpc;
 
       return ({ trip }) =>
-        rpc.listClips({ trip }).pipe(Effect.mapError(failed));
+        rpc.listClips({ trip }).pipe(Effect.mapError(toFootageFailure));
     })
   );
 }

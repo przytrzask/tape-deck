@@ -272,8 +272,14 @@ export const webRoutes = (root: string) =>
 export const appRoutes = (root: string) =>
   Layer.mergeAll(routes, webRoutes(root));
 
+export const SHUTDOWN_GRACE = "2 seconds";
+
 export const serverLayer = (host: string, port: number) =>
-  NodeHttpServer.layer(() => createServer(), { host, port });
+  NodeHttpServer.layer(() => createServer(), {
+    gracefulShutdownTimeout: SHUTDOWN_GRACE,
+    host,
+    port,
+  });
 
 export const configuredServerLayer = Layer.unwrap(
   Effect.gen(function* configuredServer() {
