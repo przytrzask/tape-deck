@@ -23,6 +23,7 @@ import {
   listEncoders,
   makeOverlayCopy,
   makeOverlayThumbnail,
+  measureBrightness,
   overlayCopyFile,
   overlayCopyPart,
   prepareMusicPreview,
@@ -179,6 +180,8 @@ export class Assets extends Context.Service<
 
       const contentKeys = yield* Ref.make(new Map<string, string>());
 
+      const rescanning = yield* Ref.make(false);
+
       const durations = yield* Ref.make(new Map<string, number>());
 
       const withSpawner = Effect.provideService(
@@ -296,36 +299,62 @@ export class Assets extends Context.Service<
           return duplicateIds(keyed.flatMap(Option.toArray));
         });
 
+      const rescan = (root: string) =>
+        Effect.gen(function* rescanEffect() {
+          const now = yield* Clock.currentTimeMillis;
+
+          const entries = yield* fs
+            .readDirectory(root, { recursive: true })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new AssetsUnavailable({
+                    folder: root,
+                    message: `Could not list the asset folder ${root}: ${cause.message}. Fix: check that the share is mounted and readable, then try again.`,
+                  })
+              )
+            );
+
+          const ids = entries
+            .map((entry) => entry.split(path.sep).join("/"))
+            .filter((entry) => isOverlayVideo(entry) || isMusicFile(entry))
+            .toSorted((left, right) => left.localeCompare(right));
+
+          const hidden = yield* duplicatesIn(root, ids.filter(isOverlayVideo));
+          const fresh = { at: now, hidden, ids };
+
+          yield* Ref.set(scanned, Option.some(fresh));
+
+          return fresh;
+        });
+
       const scanIndex = Effect.gen(function* scanEffect() {
         const root = yield* assetsRoot;
         const now = yield* Clock.currentTimeMillis;
         const last = yield* Ref.get(scanned);
 
-        if (Option.isSome(last) && now - last.value.at < RESCAN_MS) {
-          return last.value;
+        if (Option.isNone(last)) {
+          return yield* rescan(root);
         }
 
-        const entries = yield* fs.readDirectory(root, { recursive: true }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new AssetsUnavailable({
-                folder: root,
-                message: `Could not list the asset folder ${root}: ${cause.message}. Fix: check that the share is mounted and readable, then try again.`,
-              })
-          )
-        );
+        if (
+          now - last.value.at >= RESCAN_MS &&
+          !(yield* Ref.getAndSet(rescanning, true))
+        ) {
+          yield* Effect.forkDetach(
+            rescan(root).pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning(
+                  `Could not rescan the asset folder: ${cause.message}`
+                )
+              ),
+              Effect.ignore,
+              Effect.ensuring(Ref.set(rescanning, false))
+            )
+          );
+        }
 
-        const ids = entries
-          .map((entry) => entry.split(path.sep).join("/"))
-          .filter((entry) => isOverlayVideo(entry) || isMusicFile(entry))
-          .toSorted((left, right) => left.localeCompare(right));
-
-        const hidden = yield* duplicatesIn(root, ids.filter(isOverlayVideo));
-        const fresh = { at: now, hidden, ids };
-
-        yield* Ref.set(scanned, Option.some(fresh));
-
-        return fresh;
+        return last.value;
       });
 
       const scan = scanIndex.pipe(Effect.map((found) => found.ids));
@@ -395,17 +424,22 @@ export class Assets extends Context.Service<
             OVERLAY_THUMBNAIL_FILE
           );
 
-          if (yield* exists(output)) {
-            return;
-          }
-
           const info = yield* infoOf(root, assetId);
 
-          yield* makeOverlayThumbnail({
-            info,
-            input: originalOf(root, assetId),
-            output,
-          }).pipe(withSpawner);
+          if (!(yield* exists(output))) {
+            yield* makeOverlayThumbnail({
+              info,
+              input: originalOf(root, assetId),
+              output,
+            }).pipe(withSpawner);
+          }
+
+          if (info.brightness === undefined && !info.alpha) {
+            const brightness =
+              yield* measureBrightness(output).pipe(withSpawner);
+
+            yield* saveInfo(assetId, { ...info, brightness });
+          }
         });
 
       const previewOf = (assetId: AssetIdValue) =>
@@ -473,12 +507,17 @@ export class Assets extends Context.Service<
               onSome: (known) => known.alpha,
             });
 
+            const brightness = Option.getOrUndefined(info)?.brightness;
+
             const thumbnail = yield* exists(
               path.join(paths.overlayDir(id), OVERLAY_THUMBNAIL_FILE)
             );
 
+            const measured =
+              thumbnail && (transparent || brightness !== undefined);
+
             const summary: OverlaySummaryValue = {
-              blend: transparent ? "NORMAL" : blendHint(id),
+              blend: transparent ? "NORMAL" : blendHint(id, brightness),
               folder: parts.slice(0, -1).join("/"),
               id: preview.assetId,
               name: parts.at(-1) ?? id,
@@ -491,7 +530,7 @@ export class Assets extends Context.Service<
                 ? summary
                 : { ...summary, previewUrl: preview.previewUrl };
 
-            return thumbnail
+            return measured
               ? {
                   ...previewed,
                   thumbnailUrl: paths.overlayUrl(id, OVERLAY_THUMBNAIL_FILE),

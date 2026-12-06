@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 
-import { blendHint } from "../src/assets.js";
+import { BRIGHT_OVERLAY, blendHint } from "../src/assets.js";
 import {
   createProject,
   setInstanceOverlay,
@@ -59,6 +59,27 @@ describe("blend hints from overlay file names", () => {
         }[mode];
 
         expect(blendHint(`${folder}/${name}_${word}.mov`)).toBe(mode);
+      })
+  );
+
+  it.effect.prop(
+    "without a hint, bright videos multiply and dark ones screen, but burns, flashes and leaks always screen",
+    {
+      brightness: Schema.Finite.check(
+        Schema.isBetween({ maximum: 1, minimum: 0 })
+      ),
+      light: Schema.Literals(["Burn", "Flash", "LightLeak", "Flare"]),
+      name: Schema.String.check(Schema.isPattern(/^Card\d{1,3}$/u)),
+    },
+    ({ brightness, light, name }) =>
+      Effect.sync(() => {
+        expect(blendHint(`Gritty/${name}-Matte.mp4`, brightness)).toBe(
+          brightness >= BRIGHT_OVERLAY ? "MULTIPLY" : "SCREEN"
+        );
+        expect(blendHint(`Burns/${light}${name}.mov`, brightness)).toBe(
+          "SCREEN"
+        );
+        expect(blendHint(`Gritty/${name}.mp4`)).toBe("SCREEN");
       })
   );
 

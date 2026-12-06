@@ -23,6 +23,9 @@ export const overlayCopyPart = (alpha: boolean) =>
 
 export const OverlayInfo = Schema.Struct({
   alpha: Schema.Boolean,
+  brightness: Schema.optionalKey(
+    Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 }))
+  ),
   codec: Schema.String,
   durationUs: Schema.Int,
   height: Schema.Int,
@@ -298,5 +301,49 @@ export const makeOverlayThumbnail = Effect.fn("Media.makeOverlayThumbnail")(
     }
 
     return request.output;
+  }
+);
+
+const MEAN_LUMA = /lavfi\.signalstats\.YAVG=(?<value>[\d.]+)/u;
+
+export const brightnessFrom = (text: string) => {
+  const value = Number(MEAN_LUMA.exec(text)?.groups?.value ?? Number.NaN);
+
+  return Number.isFinite(value)
+    ? Math.min(1, Math.max(0, value / 255))
+    : undefined;
+};
+
+export const brightnessCommand = (image: string) =>
+  ChildProcess.make("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    image,
+    "-vf",
+    "format=yuvj420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+    "-f",
+    "null",
+    "-",
+  ]);
+
+export const measureBrightness = Effect.fn("Media.measureBrightness")(
+  function* measureBrightness(image: string) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+    const failed = (message: string) =>
+      new MediaFailed({
+        file: image,
+        message: `ffmpeg could not measure the brightness of ${image}: ${message}. Fix: check that the thumbnail is a complete JPEG and that ffmpeg is on PATH.`,
+        tool: "ffmpeg",
+      });
+
+    const text = yield* spawner
+      .string(brightnessCommand(image), { includeStderr: false })
+      .pipe(Effect.mapError((cause) => failed(cause.message)));
+
+    return yield* Effect.fromNullishOr(brightnessFrom(text)).pipe(
+      Effect.mapError(() => failed("signalstats printed no mean luma"))
+    );
   }
 );

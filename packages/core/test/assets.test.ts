@@ -4,6 +4,7 @@ import { AssetId } from "@tape-deck/domain";
 import { probeOverlay } from "@tape-deck/media";
 import { makeAlphaClip, makeColorClip } from "@tape-deck/media/testing";
 import { Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { Assets } from "../src/assets/assets.js";
 import {
@@ -37,22 +38,23 @@ const host = Layer.unwrap(
     const assetsDir = yield* fs.makeTempDirectoryScoped();
     const at = (id: string) => path.join(assetsDir, ...id.split("/"));
 
-    const opaque = [
-      GRAIN,
-      "Dirty Frames/16x9_Multiply.mp4",
-      "EZCO-8mmGrain/Texture/8mmTexture_Burn_Lighten.mp4",
-      "EZCO-8mmGrain/Clean/8mmGrain_Cleaner_Overlay.mp4",
-      "EZCO-Gritty-HD/Elements/EZCO-Overlay04-Matte.mp4",
-      "EZCO-Gritty-HD/Film Flashes/EZCO-Flash01.mp4",
-      "EZCO-MixedMedia/Templates/S1/Source Footage.mp4",
-      "EZCO-MixedMedia/Tutorial/MXM_Tutorial (Install).mp4",
-      "EZCO-8mmGrain02-4K/Premiere/Placeholder.mp4",
+    const opaque: readonly (readonly [string, string])[] = [
+      [GRAIN, "0x808080"],
+      ["Dirty Frames/16x9_Multiply.mp4", "0xf0f0f0"],
+      ["EZCO-8mmGrain/Texture/8mmTexture_Burn_Lighten.mp4", "0x402010"],
+      ["EZCO-8mmGrain/Clean/8mmGrain_Cleaner_Overlay.mp4", "0x7f7f7f"],
+      ["EZCO-Gritty-HD/Elements/EZCO-Overlay04-Matte.mp4", "0x101010"],
+      ["EZCO-Gritty-HD/Elements/EZCO-Overlay20-Matte.mp4", "0xe8e0d0"],
+      ["EZCO-Gritty-HD/Film Flashes/EZCO-Flash01.mp4", "0xfff0d0"],
+      ["EZCO-MixedMedia/Templates/S1/Source Footage.mp4", "0x205020"],
+      ["EZCO-MixedMedia/Tutorial/MXM_Tutorial (Install).mp4", "0x202050"],
+      ["EZCO-8mmGrain02-4K/Premiere/Placeholder.mp4", "0x502020"],
     ];
 
-    for (const [index, id] of opaque.entries()) {
+    for (const [id, color] of opaque) {
       yield* fs.makeDirectory(path.dirname(at(id)), { recursive: true });
       yield* makeColorClip(at(id), {
-        color: `0x${(40 + index * 20).toString(16)}${(200 - index * 15).toString(16)}80`,
+        color,
         fps: 24,
         height: 90,
         seconds: 1,
@@ -133,6 +135,7 @@ describe("the overlay index", () => {
             "EZCO-8mmGrain/Clean/8mmGrain_Cleaner_Overlay.mp4",
             "EZCO-8mmGrain/Texture/8mmTexture_Burn_Lighten.mp4",
             "EZCO-Gritty-HD/Elements/EZCO-Overlay04-Matte.mp4",
+            "EZCO-Gritty-HD/Elements/EZCO-Overlay20-Matte.mp4",
             "EZCO-Gritty-HD/Film Flashes/EZCO-Flash01.mp4",
             "Film Burns/Burn01.mp4",
             PERFORATION,
@@ -155,6 +158,7 @@ describe("the overlay index", () => {
         });
 
         expect(first.get(PERFORATION)?.transparent).toBe(true);
+        expect(first.get(SPROCKETS)?.transparent).toBe(false);
         expect(first.get(GRAIN)?.transparent).toBe(false);
 
         const thumbnails = yield* jobs.active("thumbnails", "overlays");
@@ -172,6 +176,15 @@ describe("the overlay index", () => {
             (overlay) => overlay.thumbnailUrl !== undefined
           )
         ).toBe(true);
+        expect(
+          later.get("EZCO-Gritty-HD/Elements/EZCO-Overlay20-Matte.mp4")?.blend
+        ).toBe("MULTIPLY");
+        expect(
+          later.get("EZCO-Gritty-HD/Elements/EZCO-Overlay04-Matte.mp4")?.blend
+        ).toBe("SCREEN");
+        expect(
+          later.get("EZCO-Gritty-HD/Film Flashes/EZCO-Flash01.mp4")?.blend
+        ).toBe("SCREEN");
         expect(later.get(SPROCKETS)).toMatchObject({
           blend: "NORMAL",
           thumbnailUrl:
@@ -214,6 +227,48 @@ describe("the overlay index", () => {
         const info = yield* probeOverlay(copy);
 
         expect(info).toMatchObject({ alpha: true, codec: "vp9" });
+      }).pipe(Effect.scoped, Effect.provide(host))
+  );
+});
+
+describe("the asset scan", () => {
+  it.effect(
+    "answers from the last scan at once when it is old, and picks up new videos from a rescan behind it",
+    () =>
+      Effect.gen(function* rescansBehind() {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { assetsDir } = yield* TapeDeckConfig;
+        const root = Option.getOrElse(assetsDir, () => "");
+        const added = "Film Burns/Burn02.mp4";
+
+        const ids = listOverlays
+          .handler({})
+          .pipe(Effect.map((list) => list.map((overlay) => overlay.id)));
+
+        expect(yield* ids).not.toContain(added);
+
+        yield* makeColorClip(path.join(root, ...added.split("/")), {
+          color: "0x402000",
+          fps: 24,
+          height: 90,
+          seconds: 1,
+          width: 160,
+        });
+        yield* TestClock.adjust("6 minutes");
+
+        expect(yield* ids).not.toContain(added);
+
+        const later = yield* ids.pipe(
+          Effect.tap(() => TestClock.withLive(Effect.sleep("10 millis"))),
+          Effect.repeat({
+            times: 1000,
+            until: (list) => list.includes(AssetId.make(added)),
+          })
+        );
+
+        expect(later).toContain(added);
+        expect(yield* fs.exists(path.join(root, "Film Burns"))).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(host))
   );
 });

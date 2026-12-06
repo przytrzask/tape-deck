@@ -15,14 +15,11 @@ import {
 
 const wire = Schema.fromJsonString(listProjectsContract.output);
 
-const same = Schema.toEquivalence(listProjectsContract.output);
-
 const wireProperty = <Type, Encoded>(
   name: string,
   schema: Schema.Codec<Type, Encoded>
 ) => {
   const wireOf = Schema.fromJsonString(Schema.toCodecJson(schema));
-  const sameOf = Schema.toEquivalence(schema);
 
   it.effect.prop(
     `${name} survives the JSON wire unchanged`,
@@ -32,7 +29,9 @@ const wireProperty = <Type, Encoded>(
         const text = yield* Schema.encodeEffect(wireOf)(value);
         const back = yield* Schema.decodeEffect(wireOf)(text);
 
-        expect(sameOf(back, value)).toBe(true);
+        expect(
+          JSON.parse(yield* Schema.encodeEffect(wireOf)(back))
+        ).toStrictEqual(JSON.parse(text));
       }),
     { arbitrary: { runs: 30 } }
   );
@@ -51,10 +50,11 @@ describe("contracts", () => {
     ({ projects }) =>
       Effect.gen(function* roundTrips() {
         const text = yield* Schema.encodeEffect(wire)(projects);
+        const back = yield* Schema.decodeEffect(wire)(text);
 
-        expect(same(yield* Schema.decodeEffect(wire)(text), projects)).toBe(
-          true
-        );
+        expect(
+          JSON.parse(yield* Schema.encodeEffect(wire)(back))
+        ).toStrictEqual(JSON.parse(text));
       }),
     { arbitrary: { runs: 50 } }
   );

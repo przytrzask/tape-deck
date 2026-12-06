@@ -700,7 +700,8 @@ button.on {
   border-radius: 0;
 }
 
-.oitem > span {
+.oitem > span,
+.ocurrent > span {
   min-width: 0;
 }
 

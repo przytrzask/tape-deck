@@ -280,6 +280,7 @@ export type { Preset, PresetNameValue } from "./presets.js";
 export { planProject } from "./film.js";
 
 export {
+  BRIGHT_OVERLAY,
   MusicPreview,
   MusicSummary,
   OverlayPreview,

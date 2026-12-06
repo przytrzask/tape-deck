@@ -366,7 +366,7 @@ const overlayThumb = (h: H, overlay: OverlaySummaryValue | undefined) =>
         .class("othumb");
 
 const overlayTags = (overlay: OverlaySummaryValue) =>
-  [overlay.folder, overlay.blend, overlay.transparent ? "ALPHA" : ""]
+  [overlay.blend, overlay.transparent ? "ALPHA" : "", overlay.folder]
     .filter((part) => part !== "")
     .join(" · ");
 

@@ -3,6 +3,8 @@ import { describe, expect, it, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 
 import {
+  brightnessFrom,
+  measureBrightness,
   OVERLAY_EDGE,
   OVERLAY_FPS,
   hasAlpha,
@@ -100,6 +102,8 @@ describe("overlay copies", () => {
     expect(overlayInfoFrom({ streams: [{ codec_type: "audio" }] })).toBe(
       undefined
     );
+    expect(brightnessFrom("frame:0\nlavfi.signalstats.YAVG=127.5\n")).toBe(0.5);
+    expect(brightnessFrom("no stats")).toBeUndefined();
   });
 });
 
@@ -145,6 +149,7 @@ layer(NodeServices.layer, { excludeTestServices: true })(
 
           expect(copied).toMatchObject({ alpha: true, codec: "vp9" });
           expect(yield* fs.exists(thumbnail)).toBe(true);
+          expect(yield* measureBrightness(thumbnail)).toBeGreaterThan(0.3);
 
           const region = { frame: 10, height: 100, width: 40, y: 40 };
 
