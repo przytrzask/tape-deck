@@ -6,7 +6,10 @@
       {
         "name": "@effect/language-service",
         "allowedUnstableApis": [
+          "@effect/platform-node/NodeServices",
           "@effect/vitest",
+          "effect/FileSystem",
+          "effect/Path",
           "effect/http/FetchHttpClient",
           "effect/reactivity/AsyncResult",
           "effect/rpc/RpcClient",

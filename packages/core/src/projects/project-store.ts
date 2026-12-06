@@ -21,6 +21,8 @@ import {
   SynchronizedRef,
 } from "effect";
 
+import { AgentEdits } from "../agents/agent-edits.js";
+import { Caller, isAgent } from "../agents/caller.js";
 import { TapeDeckConfig } from "../config.js";
 import { Events } from "../events/events.js";
 import { cachePaths } from "../footage/cache-paths.js";
@@ -78,6 +80,10 @@ export class ProjectStore extends Context.Service<
       projectId: string
     ) => Effect.Effect<ProjectValue, ProjectStoreError>;
     readonly history: (projectId: string) => Effect.Effect<EditHistoryValue>;
+    readonly replace: <E, R>(
+      projectId: string,
+      replacement: (current: ProjectValue) => Effect.Effect<ProjectValue, E, R>
+    ) => Effect.Effect<ProjectValue, E | ProjectStoreError, R>;
     readonly step: (
       projectId: string,
       direction: HistoryStep
@@ -94,6 +100,7 @@ export class ProjectStore extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const events = yield* Events;
+      const agentEdits = yield* AgentEdits;
       const { dataDir } = yield* TapeDeckConfig;
       const paths = cachePaths(path, dataDir);
 
@@ -197,10 +204,22 @@ export class ProjectStore extends Context.Service<
           return yield* write(project);
         }).pipe(serialized(project.id));
 
-      const update = <E>(projectId: string, edit: ProjectEdit<E>) =>
-        Effect.gen(function* updateProject() {
+      const noteCaller = (projectId: string) =>
+        Effect.gen(function* noteCallerEffect() {
+          const caller = yield* Caller;
+
+          if (isAgent(caller)) {
+            yield* agentEdits.record(caller, projectId);
+          }
+        });
+
+      const commit = <E, R>(
+        projectId: string,
+        change: (current: ProjectValue) => Effect.Effect<ProjectValue, E, R>
+      ) =>
+        Effect.gen(function* commitProject() {
           const current = yield* get(projectId);
-          const edited = yield* Effect.fromResult(edit(current));
+          const edited = yield* change(current);
 
           const saved = yield* write({
             ...edited,
@@ -217,6 +236,18 @@ export class ProjectStore extends Context.Service<
 
           return saved;
         }).pipe(serialized(projectId));
+
+      const update = <E>(projectId: string, edit: ProjectEdit<E>) =>
+        commit(projectId, (current) => Effect.fromResult(edit(current))).pipe(
+          Effect.tap(() => noteCaller(projectId))
+        );
+
+      const replace = <E, R>(
+        projectId: string,
+        replacement: (
+          current: ProjectValue
+        ) => Effect.Effect<ProjectValue, E, R>
+      ) => commit(projectId, replacement);
 
       const step = (projectId: string, direction: HistoryStep) =>
         Effect.gen(function* stepHistory() {
@@ -253,7 +284,10 @@ export class ProjectStore extends Context.Service<
           );
 
           return saved;
-        }).pipe(serialized(projectId));
+        }).pipe(
+          serialized(projectId),
+          Effect.tap(() => noteCaller(projectId))
+        );
 
       const history = (projectId: string) =>
         historyOf(projectId).pipe(
@@ -263,7 +297,7 @@ export class ProjectStore extends Context.Service<
           }))
         );
 
-      return ProjectStore.of({ create, get, history, step, update });
+      return ProjectStore.of({ create, get, history, replace, step, update });
     })
   );
 }

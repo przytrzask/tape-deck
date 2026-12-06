@@ -3,6 +3,7 @@ import {
   ClipId,
   ProjectId,
   Revision,
+  VersionId,
   addClip,
   createProject,
   planProject,
@@ -13,11 +14,16 @@ import { Effect, Result } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { Edits } from "../src/client/edit.js";
 import { LoadProject } from "../src/client/load-project.js";
 import { SendEdit } from "../src/client/send-edit.js";
 import { EngineStage } from "../src/features/stage/engine-stage.js";
 import { TrackWidth } from "../src/features/timeline/track-width.js";
-import { EditorNoDeps } from "../src/views/editor.js";
+import { EditorNoDeps, sendCommand } from "../src/views/editor.js";
+import {
+  VersionsPanel,
+  VersionsPanelEvents,
+} from "../src/views/versions-panel.js";
 
 const projectId = ProjectId.make("laax-test");
 
@@ -147,5 +153,24 @@ describe("Editor", () => {
         .expect(row("008 CRT MONITOR"))
         .toHaveAttribute("aria-pressed", "true");
     })
+  );
+
+  it.effect(
+    "RESTORE in the versions panel asks the host to restore and adopts its answer",
+    () =>
+      Effect.gen(function* restoresVersion() {
+        const s = yield* opened;
+        const versionId = VersionId.make("0001-agent-first-cut");
+        const restored = toggleEffect(withClip, { effectId: "crt" });
+
+        s.childEmit(VersionsPanel, VersionsPanelEvents.Restore({ versionId }))
+          .resolve(
+            sendCommand(projectId, Edits.RestoreVersion.make({ versionId })),
+            snapshotOf({ ...restored, revision: Revision.make(2) })
+          )
+          .expect(chips)
+          .toHaveCount(1)
+          .expectMount(stageOf({ ...restored, revision: Revision.make(2) }));
+      })
   );
 });

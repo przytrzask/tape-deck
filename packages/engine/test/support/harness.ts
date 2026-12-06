@@ -40,6 +40,10 @@ const here = import.meta.dirname;
 
 const DOMAIN_SOURCE = `${here}/../../../domain/src/index.ts`;
 
+const ENGINE_SOURCE = `${here}/../../src/index.ts`;
+
+const HARNESS_URL = "http://localhost/harness";
+
 const WIDTH = 320;
 
 const HEIGHT = 180;
@@ -65,7 +69,14 @@ const bundle = (entry: string, alias: Readonly<Record<string, string>>) =>
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
         logLevel: "silent",
         resolve: {
-          alias: { "@tape-deck/domain": DOMAIN_SOURCE, ...alias },
+          alias: [
+            { find: /^@tape-deck\/domain$/u, replacement: DOMAIN_SOURCE },
+            { find: /^@tape-deck\/engine$/u, replacement: ENGINE_SOURCE },
+            ...Object.entries(alias).map(([find, replacement]) => ({
+              find,
+              replacement,
+            })),
+          ],
         },
         root: here,
       }),
@@ -89,7 +100,7 @@ const launchArgs =
     ? ["--use-angle=metal"]
     : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 
-const toRgba = (base64: string): Rgba => ({
+export const toRgba = (base64: string): Rgba => ({
   data: new Uint8Array(Buffer.from(base64, "base64")),
   height: HEIGHT,
   width: WIDTH,
@@ -102,12 +113,17 @@ const evaluate = (page: Page, expression: string) =>
   });
 
 export interface HarnessOptions {
+  readonly pages?: readonly string[];
   readonly pocDir?: string;
 }
 
 export class Harness extends Context.Service<
   Harness,
   {
+    readonly call: <A>(
+      answer: Schema.Decoder<A>,
+      expression: string
+    ) => Effect.Effect<A, HarnessFailed | Schema.SchemaError>;
     readonly cases: Effect.Effect<
       CaseListValue,
       HarnessFailed | Schema.SchemaError
@@ -128,6 +144,12 @@ export class Harness extends Context.Service<
         const engineCode = yield* bundle(
           `${here}/../harness/engine-page.ts`,
           {}
+        );
+
+        const pageCodes = yield* Effect.forEach(
+          options.pages ?? [],
+          (entry) => bundle(entry, {}),
+          { concurrency: 1 }
         );
 
         const pocCode =
@@ -156,11 +178,22 @@ export class Harness extends Context.Service<
         });
 
         yield* Effect.tryPromise({
-          catch: failed("load the harness page"),
-          try: () => page.setContent("<!doctype html><title>engine</title>"),
+          catch: failed("route the harness page"),
+          try: () =>
+            page.route(HARNESS_URL, (route) =>
+              route.fulfill({
+                body: "<!doctype html><title>engine</title>",
+                contentType: "text/html",
+              })
+            ),
         });
 
-        for (const code of [engineCode, pocCode]) {
+        yield* Effect.tryPromise({
+          catch: failed("load the harness page"),
+          try: () => page.goto(HARNESS_URL),
+        });
+
+        for (const code of [engineCode, ...pageCodes, pocCode]) {
           if (code !== undefined) {
             yield* Effect.tryPromise({
               catch: failed("inject the harness bundle"),
@@ -181,6 +214,10 @@ export class Harness extends Context.Service<
           );
 
         return Harness.of({
+          call: (answer, expression) =>
+            evaluate(page, expression).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(answer))
+            ),
           cases: evaluate(page, "tapeDeckEngine.cases()").pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(CaseList))
           ),

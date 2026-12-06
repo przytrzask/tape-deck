@@ -33,6 +33,7 @@ export {
   removeClip,
   setEffectParam,
   setLook,
+  setSettings,
   snapshotOf,
   toggleEffect,
 } from "./handlers/edits.js";
@@ -53,3 +54,32 @@ export { JobQueue } from "./jobs/job-queue.js";
 export type { JobError, JobWork } from "./jobs/job-queue.js";
 
 export { CoreServices } from "./services.js";
+
+export { AgentEdits } from "./agents/agent-edits.js";
+
+export type { AgentSession } from "./agents/agent-edits.js";
+
+export { Caller, USER, agentCaller, sessionLabel } from "./agents/caller.js";
+
+export type { AgentCaller, CallerValue } from "./agents/caller.js";
+
+export {
+  AGENT_IDLE,
+  VERSIONS_DIR,
+  Versions,
+  restoredLabel,
+} from "./projects/versions.js";
+
+export type { VersionsOptions } from "./projects/versions.js";
+
+export { Renderer } from "./render/renderer.js";
+
+export type { StillRequest } from "./render/renderer.js";
+
+export {
+  listVersions,
+  restoreVersion,
+  saveVersion,
+} from "./handlers/versions.js";
+
+export { STILL_EDGE, getStill, stillSize } from "./handlers/render.js";

@@ -15,6 +15,8 @@ export interface CachePaths {
   readonly overlayUrl: (assetId: string, name: string) => string;
   readonly projectDir: (projectId: string) => string;
   readonly projectsRoot: string;
+  readonly stillDir: (projectId: string) => string;
+  readonly stillUrl: (projectId: string, name: string) => string;
   readonly tripIndex: (trip: string) => string;
 }
 
@@ -33,6 +35,9 @@ export const cachePaths = (path: Path.Path, dataDir: string): CachePaths => {
       `${MEDIA_PREFIX}/overlays/${assetId.split("/").map(encodeURIComponent).join("/")}/${name}`,
     projectDir: (projectId) => path.join(dataDir, "projects", projectId),
     projectsRoot: path.join(dataDir, "projects"),
+    stillDir: (projectId) => path.join(mediaRoot, "stills", projectId),
+    stillUrl: (projectId, name) =>
+      `${MEDIA_PREFIX}/stills/${encodeURIComponent(projectId)}/${encodeURIComponent(name)}`,
     tripIndex: (trip) => path.join(dataDir, "cache", "trips", `${trip}.json`),
   };
 };

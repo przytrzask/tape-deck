@@ -8,7 +8,7 @@ const decodeEvent = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.toCodecJson(ServerEvent))
 );
 
-const TAGS = ["JobProgress", "ProjectChanged"] as const;
+const TAGS = ["JobProgress", "ProjectChanged", "VersionsChanged"] as const;
 
 export class ServerEvents extends Context.Service<
   ServerEvents,

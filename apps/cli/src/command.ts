@@ -1,17 +1,23 @@
 import { toCommand } from "@tape-deck/capability";
-import { CoreServices, TapeDeckConfig } from "@tape-deck/core";
+import { TapeDeckConfig } from "@tape-deck/core";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 
 import { ServeFailed } from "./serve-failed.js";
-import { capabilities, http, mcpServer, webServer } from "./surfaces.js";
+import {
+  HostServices,
+  capabilities,
+  http,
+  mcpServer,
+  webServer,
+} from "./surfaces.js";
 import { VERSION } from "./version.js";
 
 export { VERSION } from "./version.js";
 
 const capabilityCommands = capabilities.map((capability) =>
   toCommand(capability).pipe(
-    Command.provide(Layer.provideMerge(CoreServices, TapeDeckConfig.layer))
+    Command.provide(Layer.provideMerge(HostServices, TapeDeckConfig.layer))
   )
 );
 

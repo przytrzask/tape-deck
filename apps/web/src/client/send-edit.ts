@@ -34,6 +34,8 @@ export class SendEdit extends Command.Service<SendEdit>()(
             Redo: () => rpc.redo({ projectId }),
             RemoveClip: ({ timelineClipId }) =>
               rpc.removeClip({ projectId, timelineClipId }),
+            RestoreVersion: ({ versionId }) =>
+              rpc.restoreVersion({ projectId, versionId }),
             SetClipLook: ({ look, timelineClipId }) =>
               rpc.setClipLook({ look, projectId, timelineClipId }),
             SetEffectParam: ({ key, uid, value }) =>

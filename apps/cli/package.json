@@ -22,6 +22,7 @@
     "@tape-deck/capability": "workspace:*",
     "@tape-deck/core": "workspace:*",
     "@tape-deck/domain": "workspace:*",
+    "@tape-deck/renderer": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {

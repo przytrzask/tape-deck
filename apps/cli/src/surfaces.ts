@@ -4,18 +4,29 @@ import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { toHttpApi, toRpc, toToolkit } from "@tape-deck/capability";
 import {
+  AgentEdits,
+  Caller,
   CoreServices,
   Events,
   MEDIA_PREFIX,
   TapeDeckConfig,
+  Versions,
+  agentCaller,
   cachePaths,
   capabilities,
 } from "@tape-deck/core";
 import { ServerEvent } from "@tape-deck/domain";
-import type { ServerEventValue } from "@tape-deck/domain";
-import { Effect, Layer, Logger, Path, Schema, Stream } from "effect";
+import type { ServerEventValue, StillValue } from "@tape-deck/domain";
+import { PlaywrightRenderer } from "@tape-deck/renderer";
+import { Effect, Layer, Logger, Path, Result, Schema, Stream } from "effect";
 import { McpServer } from "effect/ai";
-import { HttpRouter, HttpServerResponse, HttpStaticServer } from "effect/http";
+import { Base64 } from "effect/encoding";
+import {
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  HttpStaticServer,
+} from "effect/http";
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
@@ -65,18 +76,79 @@ const rpcRoutes = RpcServer.layerHttp({
   protocol: "http",
 }).pipe(Layer.provide(rpc.layer), Layer.provide(RpcSerialization.layerJson));
 
-const toolkitServer = McpServer.toolkit(tools.toolkit).pipe(
-  Layer.provideMerge(tools.layer)
+const MCP_SESSION_HEADER = "mcp-session-id";
+
+export const agentSessions = McpServer.middleware(
+  Effect.gen(function* agentSessionsMiddleware() {
+    const agentEdits = yield* AgentEdits;
+
+    return (effect, { requestContext, sessionId }) => {
+      const caller = agentCaller(
+        sessionId ?? `stdio-${requestContext.clientId}`,
+        requestContext.clientInfo?.name ?? "mcp client"
+      );
+
+      return agentEdits
+        .touch(caller)
+        .pipe(Effect.andThen(Effect.provideService(effect, Caller, caller)));
+    };
+  })
 );
 
-const mcpRoutes = toolkitServer.pipe(
-  Layer.provide(
-    McpServer.layerHttp({
-      ...mcpIdentity,
-      path: MCP_PATH,
-      protocols: mcpProtocols,
-    })
-  )
+export const stillContent = (still: StillValue) => {
+  const { jpeg, ...rest } = still;
+
+  return [
+    {
+      data: Result.getOrElse(Base64.decode(jpeg), () => new Uint8Array()),
+      mimeType: "image/jpeg",
+      type: "image" as const,
+    },
+    { text: JSON.stringify(rest), type: "text" as const },
+  ];
+};
+
+const toolkitServer = McpServer.toolkit(tools.toolkit, {
+  content: { getStill: stillContent },
+}).pipe(Layer.provide(agentSessions.layer), Layer.provideMerge(tools.layer));
+
+export const closedSessions = HttpRouter.middleware(
+  Effect.gen(function* closedSessionsMiddleware() {
+    const versions = yield* Versions;
+
+    return (httpEffect) =>
+      Effect.gen(function* closeEndedSession() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const response = yield* httpEffect;
+        const session = request.headers[MCP_SESSION_HEADER];
+
+        if (
+          request.method === "DELETE" &&
+          request.url.split("?")[0] === MCP_PATH &&
+          response.status < 300 &&
+          session !== undefined
+        ) {
+          yield* versions.closeSession(session);
+        }
+
+        return response;
+      });
+  }),
+  { global: true }
+);
+
+const mcpRoutes = Layer.merge(
+  toolkitServer.pipe(
+    Layer.provide(
+      McpServer.layerHttp({
+        ...mcpIdentity,
+        allowSessionTermination: true,
+        path: MCP_PATH,
+        protocols: mcpProtocols,
+      })
+    )
+  ),
+  closedSessions
 );
 
 const encodeEvent = Schema.encodeEffect(
@@ -165,8 +237,13 @@ export const configuredServerLayer = Layer.unwrap(
   })
 );
 
+export const hostServices = (root: string) =>
+  Layer.merge(CoreServices, PlaywrightRenderer.layer({ webRoot: root }));
+
+export const HostServices = hostServices(webRoot);
+
 export const webServer = HttpRouter.serve(appRoutes(webRoot)).pipe(
-  Layer.provide(CoreServices),
+  Layer.provide(HostServices),
   Layer.provide(configuredServerLayer)
 );
 
@@ -174,6 +251,6 @@ export const mcpServer = toolkitServer.pipe(
   Layer.provide(
     McpServer.layerStdio({ ...mcpIdentity, protocols: mcpProtocols })
   ),
-  Layer.provide(CoreServices),
+  Layer.provide(HostServices),
   Layer.provide(Layer.succeed(Logger.LogToStderr, true))
 );

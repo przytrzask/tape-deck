@@ -67,10 +67,19 @@ export const ProjectChanged = Schema.TaggedStruct("ProjectChanged", {
     "A project was saved at a new revision. Clients that hold an older revision fetch it with getProject",
 });
 
-export const ServerEvent = Schema.Union([JobProgress, ProjectChanged]).annotate(
-  {
-    description: "One message on `GET /events` (server-sent events)",
-  }
-);
+export const VersionsChanged = Schema.TaggedStruct("VersionsChanged", {
+  projectId: ProjectId,
+}).annotate({
+  description:
+    "A version of a project was saved. Clients that show the versions list fetch it with listVersions",
+});
+
+export const ServerEvent = Schema.Union([
+  JobProgress,
+  ProjectChanged,
+  VersionsChanged,
+]).annotate({
+  description: "One message on `GET /events` (server-sent events)",
+});
 
 export type ServerEventValue = typeof ServerEvent.Type;

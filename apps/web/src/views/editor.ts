@@ -51,6 +51,7 @@ import {
   splitResult,
 } from "./timeline-model.js";
 import { timeline } from "./timeline.js";
+import { VersionsPanel } from "./versions-panel.js";
 
 const EditorDef = Html.component({
   events: EditorEvents,
@@ -106,6 +107,7 @@ const needsReload = (model: EditorModelValue, event: ServerEventValue) => {
           server.overlays.some((overlay) => overlay.assetId === job.subject)),
       ProjectChanged: ({ projectId, revision }) =>
         projectId === server.project.id && revision > server.project.revision,
+      VersionsChanged: () => false,
     })
   );
 };
@@ -492,7 +494,17 @@ export const EditorNoDeps = EditorDef.make({
             },
           }),
           paramsPanel(h, scope, model.selected, overlays),
-          project !== undefined && settingsPanel(h, project, model.selectedClip)
+          project !== undefined &&
+            settingsPanel(h, project, model.selectedClip),
+          VersionsPanel(h, {
+            onEmit: {
+              Restore: ({ versionId }) =>
+                EditorMessage.RequestedEdit({
+                  edit: Edits.RestoreVersion.make({ versionId }),
+                }),
+            },
+            props: { projectId: h.props.projectId },
+          })
         )
       ),
       project !== undefined &&

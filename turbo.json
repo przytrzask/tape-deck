@@ -146,6 +146,26 @@
         "$TURBO_ROOT$/tools/oxlint/landmines/{baseline,finding}.ts"
       ]
     },
+    "@tape-deck/web#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/packages/engine/test/**"
+      ],
+      "outputs": [],
+      "passThroughEnv": ["TAPEDECK_GPU_TESTS"]
+    },
+    "@tape-deck/renderer#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/scripts/make-fixture-footage.sh"
+      ],
+      "outputs": [],
+      "passThroughEnv": ["TAPEDECK_GPU_TESTS"]
+    },
     "@tape-deck/engine#test": {
       "dependsOn": ["build"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"],

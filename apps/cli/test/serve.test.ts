@@ -1,8 +1,8 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { toRpcGroup } from "@tape-deck/capability/rpc-group";
-import { CoreServices, TapeDeckConfig } from "@tape-deck/core";
-import { clipIdOf } from "@tape-deck/domain";
+import { TapeDeckConfig } from "@tape-deck/core";
+import { Micros, ProjectId, Revision, clipIdOf } from "@tape-deck/domain";
 import { contracts } from "@tape-deck/domain/contracts";
 import { FIXTURE_TRIP, FixtureFootage } from "@tape-deck/media/testing";
 import {
@@ -32,8 +32,10 @@ import {
   RPC_PATH,
   appRoutes,
   capabilities,
+  hostServices,
   http,
   serverLayer,
+  stillContent,
 } from "../src/surfaces.js";
 
 const project = {
@@ -93,11 +95,10 @@ const AppLayer = Layer.unwrap(
       HttpRouter.serve(appRoutes(root), {
         disableListenLog: true,
         disableLogger: true,
-      })
+      }).pipe(Layer.provide(hostServices(root)))
     )
   )
 ).pipe(
-  Layer.provide(CoreServices),
   Layer.provideMerge(NodeHttpServer.layerTest),
   Layer.provide(Fixture),
   Layer.provideMerge(NodeServices.layer)
@@ -138,7 +139,7 @@ interface McpMessage {
   readonly jsonrpc: "2.0";
   readonly method: string;
   readonly params?: {
-    readonly arguments?: Readonly<Record<string, never>>;
+    readonly arguments?: Readonly<Record<string, string>>;
     readonly capabilities?: Readonly<Record<string, never>>;
     readonly clientInfo?: { readonly name: string; readonly version: string };
     readonly name?: string;
@@ -257,6 +258,100 @@ describe("tapedeck serve", () => {
       ).toContain(project.name);
     }).pipe(Effect.provide(AppLayer))
   );
+
+  it.effect(
+    "saves an agent's unsaved edits as a version when its MCP session ends",
+    () =>
+      Effect.gen(function* savesOnSessionEnd() {
+        const client = yield* HttpApiClient.make(http.api);
+
+        const initialized = yield* mcpPost(
+          {
+            id: 1,
+            jsonrpc: "2.0",
+            method: "initialize",
+            params: {
+              capabilities: {},
+              clientInfo: { name: "film-agent", version: "0.0.0" },
+              protocolVersion: "2025-06-18",
+            },
+          },
+          {}
+        );
+
+        const session = initialized.headers["mcp-session-id"] ?? "";
+
+        const headers = {
+          "mcp-protocol-version": "2025-06-18",
+          "mcp-session-id": session,
+        };
+
+        yield* mcpPost(
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          headers
+        );
+
+        const call = (id: number, name: string, args: Record<string, string>) =>
+          mcpPost(
+            {
+              id,
+              jsonrpc: "2.0",
+              method: "tools/call",
+              params: { arguments: args, name },
+            },
+            headers
+          ).pipe(Effect.flatMap((response) => response.text));
+
+        yield* call(2, "createProject", { name: "Agent film" });
+        yield* call(3, "toggleEffect", {
+          effectId: "crt",
+          projectId: "agent-film",
+        });
+
+        const before = yield* client.capabilities.listVersions({
+          payload: { projectId: ProjectId.make("agent-film") },
+        });
+
+        expect(before).toEqual([]);
+
+        const ended = yield* HttpClientRequest.delete(MCP_PATH).pipe(
+          HttpClientRequest.setHeaders(headers),
+          HttpClient.execute
+        );
+
+        expect(ended.status).toBe(204);
+
+        const after = yield* client.capabilities.listVersions({
+          payload: { projectId: ProjectId.make("agent-film") },
+        });
+
+        expect(after.map((version) => version.label)).toEqual([
+          `agent: film-agent session ${session.slice(0, 8)}`,
+        ]);
+        expect(after[0]?.revision).toBe(1);
+      }).pipe(Effect.provide(AppLayer))
+  );
+
+  it("shows a still to agents as an image with its details as text", () => {
+    const [image, text] = stillContent({
+      file: "/data/cache/media/stills/laax/r3-0-64x36.jpg",
+      height: 36,
+      jpeg: "/9j/4AAQ",
+      projectId: ProjectId.make("laax"),
+      revision: Revision.make(3),
+      tUs: Micros.make(0),
+      url: "/media/stills/laax/r3-0-64x36.jpg",
+      width: 64,
+    });
+
+    expect(image).toEqual({
+      data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+      mimeType: "image/jpeg",
+      type: "image",
+    });
+    expect(JSON.parse(text?.text ?? "{}")).not.toHaveProperty("jpeg");
+    expect(text?.text).toContain("/media/stills/laax/r3-0-64x36.jpg");
+  });
 
   it.effect("serves the web app at / and the OpenAPI document", () =>
     Effect.gen(function* servesWebApp() {

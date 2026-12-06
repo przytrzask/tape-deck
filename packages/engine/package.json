@@ -13,6 +13,16 @@
       "types": "./src/index.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./test/support/testing.ts",
+      "import": "./test/support/testing.ts",
+      "default": "./test/support/testing.ts"
+    },
+    "./testing/page": {
+      "types": "./test/support/page.ts",
+      "import": "./test/support/page.ts",
+      "default": "./test/support/page.ts"
     }
   },
   "scripts": {

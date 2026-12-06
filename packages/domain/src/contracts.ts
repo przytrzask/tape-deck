@@ -13,7 +13,9 @@ import { FootageUnavailable } from "./errors/footage-unavailable.js";
 import { JobNotFound } from "./errors/job-not-found.js";
 import { ProjectExists } from "./errors/project-exists.js";
 import { ProjectNotFound } from "./errors/project-not-found.js";
+import { RenderFailed } from "./errors/render-failed.js";
 import { TripNotFound } from "./errors/trip-not-found.js";
+import { VersionNotFound } from "./errors/version-not-found.js";
 import {
   Camera,
   ClipId,
@@ -37,6 +39,7 @@ import {
   Settings,
   TimelineClipId,
 } from "./project.js";
+import { Still, VersionId, VersionLabel, VersionSummary } from "./versions.js";
 
 export const ProjectSummary = Schema.Struct({
   id: ProjectId,
@@ -343,6 +346,50 @@ export const listOverlaysContract = defineContract("listOverlays", {
   output: Schema.Array(OverlaySummary),
 });
 
+export const listVersionsContract = defineContract("listVersions", {
+  annotations: { idempotent: true, readOnly: true },
+  description:
+    "List a project's saved versions, newest first. A version is kept when an agent calls saveVersion, when an agent's MCP session ends with edits it did not save, before every restore, and (later) with every export.",
+  failure: Schema.Union([...projectFailures]),
+  input: projectInput({}),
+  output: Schema.Array(VersionSummary),
+});
+
+export const saveVersionContract = defineContract("saveVersion", {
+  description:
+    "Save the project as it is now as a new version with a label, for example `agent: first cut`. Agents call it when they finish a change, so the user can go back to it.",
+  failure: Schema.Union([...projectFailures]),
+  input: projectInput({ label: VersionLabel }),
+  output: VersionSummary,
+});
+
+export const restoreVersionContract = defineContract("restoreVersion", {
+  annotations: { destructive: true },
+  description:
+    "Go back to a saved version. The state it replaces is saved as a version first (`before restoring …`), and the restore is one edit, so `undo` takes it back too.",
+  failure: Schema.Union([...projectFailures, VersionNotFound]),
+  input: projectInput({ versionId: VersionId }),
+  output: ProjectSnapshot,
+});
+
+export const getStillContract = defineContract("getStill", {
+  annotations: { idempotent: true, readOnly: true },
+  description:
+    "Render one frame of the film at `tUs` (film time in microseconds) with its looks, on the host, the way an export renders it, and return it as a JPEG (inline, as a file on the host and as a URL under /media/stills/). Use it to check a look on snow, faces or night shots before exporting. `versionId` renders a saved version instead of the current project; `width` sets the size of the long edge (default 1280). Missing preview copies are made first, which can take a minute.",
+  failure: Schema.Union([...projectFailures, VersionNotFound, RenderFailed]),
+  input: projectInput({
+    tUs: Micros,
+    versionId: Schema.optionalKey(VersionId),
+    width: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isGreaterThanOrEqualTo(64),
+        Schema.isLessThanOrEqualTo(3840)
+      ).annotate({ description: "Long edge in pixels, 64 to 3840" })
+    ),
+  }),
+  output: Still,
+});
+
 export const contracts = [
   listProjectsContract,
   listTripsContract,
@@ -369,4 +416,8 @@ export const contracts = [
   undoContract,
   redoContract,
   listOverlaysContract,
+  listVersionsContract,
+  saveVersionContract,
+  restoreVersionContract,
+  getStillContract,
 ] as const;

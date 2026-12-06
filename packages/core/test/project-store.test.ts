@@ -30,6 +30,7 @@ import {
   Stream,
 } from "effect";
 
+import { AgentEdits } from "../src/agents/agent-edits.js";
 import { TapeDeckConfig } from "../src/config.js";
 import { Events } from "../src/events/events.js";
 import {
@@ -57,6 +58,7 @@ const storeLayer = <Out>(fileSystem: Layer.Layer<Out>) =>
 
       return ProjectStore.layer.pipe(
         Layer.provideMerge(Events.layer),
+        Layer.provideMerge(AgentEdits.layer),
         Layer.provideMerge(
           TapeDeckConfig.configLayer({
             assetsDir: Option.none(),

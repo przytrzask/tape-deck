@@ -27,6 +27,12 @@ import {
   setClockFix,
 } from "./handlers/footage.js";
 import { listProjects } from "./handlers/projects.js";
+import { getStill } from "./handlers/render.js";
+import {
+  listVersions,
+  restoreVersion,
+  saveVersion,
+} from "./handlers/versions.js";
 
 export const capabilities = [
   listProjects,
@@ -54,4 +60,8 @@ export const capabilities = [
   undo,
   redo,
   listOverlays,
+  listVersions,
+  saveVersion,
+  restoreVersion,
+  getStill,
 ] as const;

@@ -72,6 +72,17 @@ const parameterizedReadBoundaries = new Map(
     "packages/core/src/assets/assets.ts": temporary(
       "<configured TAPEDECK_ASSETS_DIR and TAPEDECK_DATA_DIR>/**"
     ),
+    "packages/core/src/projects/versions.ts": temporary(
+      "<configured TAPEDECK_DATA_DIR>/**"
+    ),
+    "packages/renderer/src/playwright-renderer.ts": [
+      ...hashed("apps/web/dist/**"),
+      ...temporary("<configured TAPEDECK_DATA_DIR>/**"),
+    ],
+    "packages/renderer/test/render.gpu.test.ts": temporary(),
+    "apps/web/test/export-frames.pixel.test.ts": hashed(
+      "packages/engine/test/goldens/**"
+    ),
     "packages/core/test/project-store.test.ts": temporary(),
     "packages/media/src/testing/fixture-footage.ts": temporary(
       "<footage written by scripts/make-fixture-footage.sh>/**"

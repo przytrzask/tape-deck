@@ -9,6 +9,7 @@ import {
   PresetName,
   Resolution,
   TimelineClipId,
+  VersionId,
   addClip,
   applyPreset,
   moveClip,
@@ -43,6 +44,9 @@ export const Edits = {
   Redo: Schema.TaggedStruct("Redo", {}),
   RemoveClip: Schema.TaggedStruct("RemoveClip", {
     timelineClipId: TimelineClipId,
+  }),
+  RestoreVersion: Schema.TaggedStruct("RestoreVersion", {
+    versionId: VersionId,
   }),
   SetClipLook: Schema.TaggedStruct("SetClipLook", {
     look: Schema.NullOr(Look),
@@ -88,6 +92,7 @@ export const Edit = Schema.Union([
   Edits.MoveClip,
   Edits.Redo,
   Edits.RemoveClip,
+  Edits.RestoreVersion,
   Edits.SetClipLook,
   Edits.SetEffectParam,
   Edits.SetLook,
@@ -116,6 +121,7 @@ export const tryEdit = (
       Redo: () => Result.succeed(project),
       RemoveClip: ({ timelineClipId }) =>
         removeClip(project, { timelineClipId }),
+      RestoreVersion: () => Result.succeed(project),
       SetClipLook: ({ look, timelineClipId }) =>
         setClipLook(project, { look: Option.fromNullOr(look), timelineClipId }),
       SetEffectParam: ({ key, uid, value }) =>

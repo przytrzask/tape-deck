@@ -10,6 +10,10 @@ export {
   createProjectContract,
   getProjectContract,
   listOverlaysContract,
+  listVersionsContract,
+  saveVersionContract,
+  restoreVersionContract,
+  getStillContract,
   moveClipContract,
   redoContract,
   removeClipContract,
@@ -72,6 +76,7 @@ export {
   JobState,
   ProjectChanged,
   ServerEvent,
+  VersionsChanged,
 } from "./jobs.js";
 
 export type {
@@ -103,6 +108,28 @@ export { ProjectExists } from "./errors/project-exists.js";
 export { ProjectNotFound } from "./errors/project-not-found.js";
 
 export { TripNotFound } from "./errors/trip-not-found.js";
+
+export { VersionNotFound } from "./errors/version-not-found.js";
+
+export { RenderFailed } from "./errors/render-failed.js";
+
+export {
+  Still,
+  Version,
+  VersionId,
+  VersionLabel,
+  VersionSummary,
+  versionIdOf,
+  versionNumberOf,
+  versionSlug,
+} from "./versions.js";
+
+export type {
+  StillValue,
+  VersionIdValue,
+  VersionSummaryValue,
+  VersionValue,
+} from "./versions.js";
 
 export {
   BLEND_MODES,
