@@ -22,6 +22,7 @@ export const planProject = (
 
   return planFilm(
     {
+      aspect: project.settings.aspect,
       clips: project.clips.map((clip) => ({
         id: clip.id,
         inUs: clip.inUs,

@@ -10,7 +10,15 @@ export {
   createProjectContract,
   getProjectContract,
   listOverlaysContract,
+  moveClipContract,
+  redoContract,
   removeClipContract,
+  setClipLookContract,
+  setSettingsContract,
+  setSoundContract,
+  splitClipContract,
+  trimClipContract,
+  undoContract,
   setEffectParamContract,
   setLookContract,
   toggleEffectContract,
@@ -126,8 +134,11 @@ export { DEFAULT_STAMP_WALL_US, stampText } from "./datestamp.js";
 export type { StampText } from "./datestamp.js";
 
 export {
+  ASPECT_RATIO,
+  Aspect,
   FilmPlanSchema,
   Framing,
+  framingScale,
   SegmentSchema,
   frameIndexAt,
   frameTimeUs,
@@ -138,6 +149,8 @@ export {
 
 export type {
   ActiveSegment,
+  AspectValue,
+  FramingScale,
   FramingValue,
   ClipMedia,
   FilmPlan,
@@ -147,8 +160,8 @@ export type {
 } from "./plan.js";
 
 export {
-  Aspect,
   ClipMediaState,
+  EditHistory,
   ClipRef,
   DEFAULT_SETTINGS,
   Fps,
@@ -165,8 +178,8 @@ export {
 } from "./project.js";
 
 export type {
-  AspectValue,
   ClipMediaStateValue,
+  EditHistoryValue,
   ClipRefValue,
   ProjectSnapshotValue,
   ProjectValue,
@@ -180,7 +193,17 @@ export {
   applyPreset,
   createProject,
   effectsIn,
+  filmLengthUs,
   findInstance,
+  moveClip,
+  ownLookOf,
+  renumberLook,
+  setClipLook,
+  setSettings,
+  setSound,
+  snapToFrame,
+  splitClip,
+  trimClip,
   lookProblem,
   looksOf,
   moveInstance,
@@ -200,7 +223,7 @@ export {
   toggleInLook,
 } from "./edits.js";
 
-export type { EditResult } from "./edits.js";
+export type { EditResult, SourceFrames } from "./edits.js";
 
 export {
   OVERLAY_ASSETS,

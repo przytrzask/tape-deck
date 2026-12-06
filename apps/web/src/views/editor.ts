@@ -9,12 +9,12 @@ import type {
   ProjectValue,
   ServerEventValue,
 } from "@tape-deck/domain";
-import { Match, Schema, Stream } from "effect";
+import { Match, Result, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Subscription } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 
-import { Edits } from "../client/edit.js";
+import { Edits, applyEdit } from "../client/edit.js";
 import type { EditValue } from "../client/edit.js";
 import { ServerEvents } from "../client/events.js";
 import { LoadProject } from "../client/load-project.js";
@@ -28,6 +28,7 @@ import {
   EditorModel,
   initialEditor,
   localProject,
+  savedOrPending,
 } from "./editor-state.js";
 import type { EditorModelValue } from "./editor-state.js";
 import { FootagePanel } from "./footage-panel.js";
@@ -38,7 +39,18 @@ import {
   looksList,
   paramsPanel,
 } from "./rack.js";
-import { timelineStrip, transport } from "./stage-panel.js";
+import { settingsPanel } from "./settings.js";
+import { transport } from "./stage-panel.js";
+import {
+  DRAG_SLOP_PX,
+  clipStarts,
+  dragEdit,
+  lookScope,
+  ownLookEdit,
+  splitAtPlayhead,
+  splitResult,
+} from "./timeline-model.js";
+import { timeline } from "./timeline.js";
 
 const EditorDef = Html.component({
   events: EditorEvents,
@@ -58,7 +70,10 @@ const loadCommand = (projectId: typeof ProjectId.Type) =>
     })
   );
 
-const sendCommand = (projectId: typeof ProjectId.Type, edit: EditValue) =>
+export const sendCommand = (
+  projectId: typeof ProjectId.Type,
+  edit: EditValue
+) =>
   SendEdit.make({ edit, projectId }).pipe(
     Command.match({
       onFailure: (error) =>
@@ -126,7 +141,6 @@ const stageArgs = (
   project: ProjectValue,
   server: ProjectSnapshotValue
 ) => ({
-  aspect: project.settings.aspect,
   overlays: server.overlays.flatMap((overlay) =>
     overlay.previewUrl === undefined
       ? []
@@ -207,6 +221,74 @@ const stageView = EditorDef.fragment(
     )
 );
 
+const FALLBACK_US_PER_PX = 10_000;
+
+const send = (
+  model: EditorModelValue,
+  projectId: typeof ProjectId.Type,
+  edit: EditValue
+) => ({
+  model: { ...model, drafts: [], pending: [...model.pending, edit] },
+  run: sendCommand(projectId, edit),
+});
+
+const pressedClip = (
+  model: EditorModelValue,
+  press: {
+    readonly part: "in" | "out" | "body";
+    readonly timelineClipId: typeof Edits.RemoveClip.Type.timelineClipId;
+    readonly x: number;
+  }
+): EditorModelValue => {
+  const project = localProject(model);
+
+  const durationUs = project === undefined ? 0 : clipStarts(project).durationUs;
+
+  return {
+    ...model,
+    drag: {
+      moved: false,
+      part: press.part,
+      startX: press.x,
+      timelineClipId: press.timelineClipId,
+      usPerPx:
+        model.trackWidth > 0 && durationUs > 0
+          ? durationUs / model.trackWidth
+          : FALLBACK_US_PER_PX,
+    },
+    selectedClip: press.timelineClipId,
+  };
+};
+
+const draggedEdit = (model: EditorModelValue, x: number) => {
+  const base = savedOrPending(model);
+
+  return model.drag === null || base === undefined
+    ? undefined
+    : dragEdit(base, model.server?.media ?? [], model.drag, x);
+};
+
+const draggedClip = (model: EditorModelValue, x: number): EditorModelValue => {
+  if (model.drag === null) {
+    return model;
+  }
+
+  const moved =
+    model.drag.moved || Math.abs(x - model.drag.startX) >= DRAG_SLOP_PX;
+
+  if (!moved) {
+    return model;
+  }
+
+  const edit = draggedEdit(model, x);
+
+  return {
+    ...model,
+    drafts: edit === undefined ? [] : [edit],
+    drag: { ...model.drag, moved },
+  };
+};
+
 export const EditorNoDeps = EditorDef.make({
   init: ($) => $.set(initialEditor).run(loadCommand($.props.projectId)),
   subscriptions: ({ props }) => [
@@ -215,12 +297,38 @@ export const EditorNoDeps = EditorDef.make({
         Stream.map((event) => EditorMessage.ReceivedServerEvent({ event }))
       )
     ),
+    HtmlSubscription.shortcuts([
+      {
+        key: "z",
+        message: EditorMessage.PressedRedo(),
+        mod: true,
+        shift: true,
+      },
+      {
+        key: "Z",
+        message: EditorMessage.PressedRedo(),
+        mod: true,
+        shift: true,
+      },
+      {
+        key: "z",
+        message: EditorMessage.PressedUndo(),
+        mod: true,
+        shift: false,
+      },
+      { key: "s", message: EditorMessage.PressedSplit(), shift: false },
+    ]),
   ],
   update: {
+    CancelledDrag: ($) => $.evolve({ drafts: [], drag: null }),
     ChangedQuality: ($, { quality }) => $.evolve({ quality }),
     ClickedBack: ($) => $.emit(EditorEvents.Closed()),
     ClickedChip: ($, { uid }) => $.evolve({ selected: uid }),
+    ClickedClip: ($, { timelineClipId }) =>
+      $.evolve({ selectedClip: timelineClipId }),
     ClickedPlay: ($) => $.evolve({ playing: !$.model.playing }),
+    ClickedTrack: ($) => $.evolve({ selectedClip: null }),
+    DraggedClip: ($, { x }) => draggedClip($.model, x),
     DismissedError: ($) => $.evolve({ error: null }),
     FailedEdit: ($, { message }) => {
       const pending = $.model.pending.slice(1);
@@ -232,6 +340,56 @@ export const EditorNoDeps = EditorDef.make({
     },
     FailedLoad: ($, { message }) => $.evolve({ error: message }),
     HoveredEffect: ($, { effectId }) => $.evolve({ hover: effectId }),
+    MeasuredTrack: ($, { width }) => $.evolve({ trackWidth: width }),
+    PressedClip: ($, press) => pressedClip($.model, press),
+    PressedRedo: ($) => {
+      const sent = send($.model, $.props.projectId, Edits.Redo.make({}));
+
+      return $.set(sent.model).run(sent.run);
+    },
+    PressedSplit: ($) => {
+      const project = localProject($.model);
+
+      if (project === undefined) {
+        return $.model;
+      }
+
+      const media = $.model.server?.media ?? [];
+
+      return Result.match(splitAtPlayhead(project, media, $.model.playheadUs), {
+        onFailure: (message) => $.evolve({ error: message }),
+        onSuccess: (edit) => {
+          const sent = send($.model, $.props.projectId, edit);
+
+          return $.set({
+            ...sent.model,
+            selectedClip: splitResult(project, applyEdit(project, edit)),
+          }).run(sent.run);
+        },
+      });
+    },
+    PressedUndo: ($) => {
+      const sent = send($.model, $.props.projectId, Edits.Undo.make({}));
+
+      return $.set(sent.model).run(sent.run);
+    },
+    ReleasedClip: ($, { x }) => {
+      const moved = draggedClip($.model, x);
+
+      if (moved.drag === null || !moved.drag.moved) {
+        return $.evolve({ drag: null });
+      }
+
+      const edit = draggedEdit(moved, x);
+
+      if (edit === undefined) {
+        return $.evolve({ drafts: [], drag: null });
+      }
+
+      const sent = send({ ...moved, drag: null }, $.props.projectId, edit);
+
+      return $.set(sent.model).run(sent.run);
+    },
     LoadedProject: ($, { snapshot }) =>
       $.model.pending.length === 0
         ? $.evolve({ server: adopt($.model, snapshot) })
@@ -245,10 +403,11 @@ export const EditorNoDeps = EditorDef.make({
         ? $.evolve({}).run(loadCommand($.props.projectId))
         : $.model,
     ReceivedStage: ($, { event }) => stageUpdate($.model, event),
-    RequestedEdit: ($, { edit }) =>
-      $.evolve({ drafts: [], pending: [...$.model.pending, edit] }).run(
-        sendCommand($.props.projectId, edit)
-      ),
+    RequestedEdit: ($, { edit }) => {
+      const sent = send($.model, $.props.projectId, edit);
+
+      return $.set(sent.model).run(sent.run);
+    },
     SavedEdit: ($, { snapshot }) =>
       $.evolve({
         pending: $.model.pending.slice(1),
@@ -263,7 +422,13 @@ export const EditorNoDeps = EditorDef.make({
   },
   view: (h, model) => {
     const project = localProject(model);
-    const look = project?.look ?? { effects: [] };
+    const scope = lookScope(project, model.selectedClip);
+    const { look } = scope;
+
+    const ownLook =
+      project === undefined || scope.clip === undefined
+        ? undefined
+        : ownLookEdit(project, scope.clip);
 
     const filmUs =
       project === undefined
@@ -300,19 +465,17 @@ export const EditorNoDeps = EditorDef.make({
             .on("input", ({ value }) =>
               EditorMessage.UpdatedFilter({ text: value })
             ),
-          effectList(h, look, model.filter, overlays.list[0]?.id ?? null),
+          effectList(h, scope, model.filter, overlays.list[0]?.id ?? null),
           h.h2.class("hdr").children("LOOKS"),
-          looksList(h)
+          looksList(h, scope)
         ),
         h.main
           .class("center")
           .children(
             stageView(h, model, project, model.server),
             transport(h, model, filmUs),
-            chainChips(h, look, model.selected),
-            effectDescription(h, model.hover ?? selectedEffect),
-            project !== undefined &&
-              timelineStrip(h, project, model.server?.media ?? [])
+            chainChips(h, scope, model.selected, ownLook),
+            effectDescription(h, model.hover ?? selectedEffect)
           ),
         h.aside.class("right").children(
           FootagePanel(h, {
@@ -328,9 +491,18 @@ export const EditorNoDeps = EditorDef.make({
               ),
             },
           }),
-          paramsPanel(h, look, model.selected, overlays)
+          paramsPanel(h, scope, model.selected, overlays),
+          project !== undefined && settingsPanel(h, project, model.selectedClip)
         )
-      )
+      ),
+      project !== undefined &&
+        timeline(
+          h,
+          model,
+          project,
+          model.server?.media ?? [],
+          model.server?.history ?? { redo: 0, undo: 0 }
+        )
     );
   },
 });

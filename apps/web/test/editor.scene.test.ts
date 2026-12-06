@@ -16,6 +16,7 @@ import { Locator } from "effect/ui/testing";
 import { LoadProject } from "../src/client/load-project.js";
 import { SendEdit } from "../src/client/send-edit.js";
 import { EngineStage } from "../src/features/stage/engine-stage.js";
+import { TrackWidth } from "../src/features/timeline/track-width.js";
 import { EditorNoDeps } from "../src/views/editor.js";
 
 const projectId = ProjectId.make("laax-test");
@@ -30,6 +31,7 @@ const withClip = Result.getOrThrow(
 );
 
 const snapshotOf = (project: ProjectValue): ProjectSnapshotValue => ({
+  history: { redo: 0, undo: 0 },
   media: [
     {
       clipId,
@@ -43,7 +45,6 @@ const snapshotOf = (project: ProjectValue): ProjectSnapshotValue => ({
 
 const stageOf = (project: ProjectValue) =>
   EngineStage({
-    aspect: "16:9",
     overlays: [],
     plan: planProject(project, snapshotOf(project).media),
     playing: false,
@@ -73,7 +74,8 @@ const opened = Effect.gen(function* openEditor() {
   return s
     .loaded("overlays", [])
     .resolve(LoadProject, snapshotOf(withClip))
-    .expectMount(stageOf(withClip));
+    .expectMount(stageOf(withClip))
+    .mounted(TrackWidth, 1000);
 });
 
 describe("Editor", () => {

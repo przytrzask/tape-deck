@@ -1,19 +1,34 @@
 import {
+  Aspect,
   AssetId,
   ClipId,
   EffectId,
+  Fps,
+  Framing,
   Look,
   PresetName,
+  Resolution,
   TimelineClipId,
   addClip,
   applyPreset,
+  moveClip,
   removeClip,
+  setClipLook,
   setEffectParam,
   setLook,
+  setSettings,
+  setSound,
+  splitClip,
   toggleEffect,
+  trimClip,
 } from "@tape-deck/domain";
 import type { ProjectValue } from "@tape-deck/domain";
-import { Match, Result, Schema } from "effect";
+import { Match, Option, Result, Schema } from "effect";
+
+const SourceFields = {
+  durationUs: Schema.Finite,
+  fps: Schema.Finite,
+};
 
 export const Edits = {
   AddClip: Schema.TaggedStruct("AddClip", {
@@ -21,7 +36,16 @@ export const Edits = {
     durationUs: Schema.Int,
   }),
   ApplyPreset: Schema.TaggedStruct("ApplyPreset", { preset: PresetName }),
+  MoveClip: Schema.TaggedStruct("MoveClip", {
+    timelineClipId: TimelineClipId,
+    toIndex: Schema.Int,
+  }),
+  Redo: Schema.TaggedStruct("Redo", {}),
   RemoveClip: Schema.TaggedStruct("RemoveClip", {
+    timelineClipId: TimelineClipId,
+  }),
+  SetClipLook: Schema.TaggedStruct("SetClipLook", {
+    look: Schema.NullOr(Look),
     timelineClipId: TimelineClipId,
   }),
   SetEffectParam: Schema.TaggedStruct("SetEffectParam", {
@@ -30,42 +54,102 @@ export const Edits = {
     value: Schema.Finite,
   }),
   SetLook: Schema.TaggedStruct("SetLook", { look: Look }),
+  SetSettings: Schema.TaggedStruct("SetSettings", {
+    aspect: Schema.optionalKey(Aspect),
+    fps: Schema.optionalKey(Fps),
+    framing: Schema.optionalKey(Framing),
+    resolution: Schema.optionalKey(Resolution),
+  }),
+  SetSound: Schema.TaggedStruct("SetSound", {
+    gain: Schema.NullOr(Schema.Finite),
+    timelineClipId: Schema.NullOr(TimelineClipId),
+  }),
+  SplitClip: Schema.TaggedStruct("SplitClip", {
+    ...SourceFields,
+    atUs: Schema.Finite,
+    timelineClipId: TimelineClipId,
+  }),
   ToggleEffect: Schema.TaggedStruct("ToggleEffect", {
     effectId: EffectId,
     overlay: Schema.NullOr(AssetId),
   }),
+  TrimClip: Schema.TaggedStruct("TrimClip", {
+    ...SourceFields,
+    inUs: Schema.Finite,
+    outUs: Schema.Finite,
+    timelineClipId: TimelineClipId,
+  }),
+  Undo: Schema.TaggedStruct("Undo", {}),
 };
 
 export const Edit = Schema.Union([
   Edits.AddClip,
   Edits.ApplyPreset,
+  Edits.MoveClip,
+  Edits.Redo,
   Edits.RemoveClip,
+  Edits.SetClipLook,
   Edits.SetEffectParam,
   Edits.SetLook,
+  Edits.SetSettings,
+  Edits.SetSound,
+  Edits.SplitClip,
   Edits.ToggleEffect,
+  Edits.TrimClip,
+  Edits.Undo,
 ]);
 
 export type EditValue = typeof Edit.Type;
 
+export const tryEdit = (
+  project: ProjectValue,
+  edit: EditValue
+): Result.Result<ProjectValue, { readonly message: string }> =>
+  Match.value(edit).pipe(
+    Match.tagsExhaustive({
+      AddClip: ({ clipId, durationUs }) =>
+        addClip(project, { clipId, durationUs }),
+      ApplyPreset: ({ preset }) =>
+        Result.succeed(applyPreset(project, { preset })),
+      MoveClip: ({ timelineClipId, toIndex }) =>
+        moveClip(project, { timelineClipId, toIndex }),
+      Redo: () => Result.succeed(project),
+      RemoveClip: ({ timelineClipId }) =>
+        removeClip(project, { timelineClipId }),
+      SetClipLook: ({ look, timelineClipId }) =>
+        setClipLook(project, { look: Option.fromNullOr(look), timelineClipId }),
+      SetEffectParam: ({ key, uid, value }) =>
+        setEffectParam(project, { key, uid, value }),
+      SetLook: ({ look }) => setLook(project, { look }),
+      SetSettings: ({ _tag, ...settings }) =>
+        Result.succeed(setSettings(project, { settings })),
+      SetSound: ({ gain, timelineClipId }) =>
+        setSound(project, {
+          gain,
+          timelineClipId: timelineClipId ?? undefined,
+        }),
+      SplitClip: ({ atUs, durationUs, fps, timelineClipId }) =>
+        splitClip(project, {
+          atUs,
+          source: { durationUs, fps },
+          timelineClipId,
+        }),
+      ToggleEffect: ({ effectId, overlay }) =>
+        Result.succeed(
+          toggleEffect(project, { effectId, overlay: overlay ?? undefined })
+        ),
+      TrimClip: ({ durationUs, fps, inUs, outUs, timelineClipId }) =>
+        trimClip(project, {
+          inUs,
+          outUs,
+          source: { durationUs, fps },
+          timelineClipId,
+        }),
+      Undo: () => Result.succeed(project),
+    })
+  );
+
 export const applyEdit = (
   project: ProjectValue,
   edit: EditValue
-): ProjectValue => {
-  const keep = (result: Result.Result<ProjectValue, unknown>) =>
-    Result.getOrElse(result, () => project);
-
-  return Match.value(edit).pipe(
-    Match.tagsExhaustive({
-      AddClip: ({ clipId, durationUs }) =>
-        keep(addClip(project, { clipId, durationUs })),
-      ApplyPreset: ({ preset }) => applyPreset(project, { preset }),
-      RemoveClip: ({ timelineClipId }) =>
-        keep(removeClip(project, { timelineClipId })),
-      SetEffectParam: ({ key, uid, value }) =>
-        keep(setEffectParam(project, { key, uid, value })),
-      SetLook: ({ look }) => keep(setLook(project, { look })),
-      ToggleEffect: ({ effectId, overlay }) =>
-        toggleEffect(project, { effectId, overlay: overlay ?? undefined }),
-    })
-  );
-};
+): ProjectValue => Result.getOrElse(tryEdit(project, edit), () => project);

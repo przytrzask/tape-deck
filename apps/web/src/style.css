@@ -159,7 +159,7 @@ button.on {
 
 .editor {
   display: grid;
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   background: var(--line);
   gap: 1px;
@@ -382,34 +382,166 @@ button.on {
   font-weight: normal;
 }
 
-.strip {
+.chainbar .scope {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.chainbar .scope b {
+  border: 1px solid #2c2c2c;
+  border-radius: 3px;
+  padding: 3px 6px;
+  color: var(--hi);
+  font-weight: normal;
+}
+
+.timeline {
+  padding: 8px 14px 12px;
+  background: var(--panel);
+}
+
+.tlbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--dim);
+}
+
+.tlbar .grow {
+  flex: 1;
+  padding: 0;
+  text-align: right;
+}
+
+.tlbar .tc {
+  min-width: 48px;
+  text-align: right;
+}
+
+.lane {
+  display: flex;
+  align-items: stretch;
+  height: 56px;
+}
+
+.lane .name {
+  display: flex;
+  align-items: center;
+  width: 70px;
+  color: var(--dim);
+}
+
+.track {
+  position: relative;
+  flex: 1;
   margin: 0;
   padding: 0;
-  overflow-x: auto;
   list-style: none;
+  background: #0d0d0d;
+  border: 1px solid #1e1e1e;
+  border-radius: 3px;
+  overflow: hidden;
+  touch-action: none;
 }
 
-.tclip {
+.track .empty {
+  position: absolute;
+  inset: 0;
   display: flex;
-  flex-direction: column;
-  min-width: 150px;
-  padding: 6px 8px;
-  background: #1d1d1d;
-  border: 1px solid #2e2e2e;
-  border-radius: 4px;
+  align-items: center;
+  justify-content: center;
 }
 
-.tclip .hint {
+.tl-clip {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  display: flex;
+  min-width: 6px;
+  background: #222 center / cover;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.tl-clip.sel {
+  border: 2px solid var(--hi);
+  z-index: 1;
+}
+
+.tl-clip .body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   padding: 0;
+  background: linear-gradient(transparent 40%, #000a);
+  border: 0;
+  border-radius: 0;
+  cursor: grab;
+  text-align: left;
 }
 
-.tclip .x {
-  align-self: flex-end;
+.tl-clip .body:active {
+  cursor: grabbing;
+}
+
+.tl-clip .name,
+.tl-clip .time {
+  position: absolute;
+  left: 4px;
+  overflow: hidden;
+  max-width: calc(100% - 8px);
+  font-size: 9px;
+  color: #fff;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 3px #000;
+  white-space: nowrap;
+}
+
+.tl-clip .name {
+  bottom: 14px;
+}
+
+.tl-clip .time {
+  bottom: 2px;
+  color: #ccc;
+}
+
+.tl-clip .tag {
+  position: absolute;
+  top: 3px;
+  right: 4px;
   padding: 0 4px;
-  background: none;
-  border: 0;
+  background: #000a;
+  border-radius: 2px;
+  color: #ffb21e;
+  font-size: 9px;
+  font-style: normal;
+}
+
+.tl-clip .edge {
+  flex: 0 0 6px;
+  background: #555;
+  cursor: ew-resize;
+}
+
+.tl-clip.sel .edge {
+  background: var(--hi);
+}
+
+.track .playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rec);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .trips,

@@ -738,9 +738,12 @@ export class Footage extends Context.Service<
                 const preparing = yield* jobs.active("prepare", clipId);
                 const info = byFile.get(file);
 
+                const made = yield* existingThumbnails(trip, file);
+
                 const base: ClipMediaStateValue = {
                   clipId,
                   preview: previewState(ready, Option.isSome(preparing)),
+                  thumbnails: made,
                 };
 
                 const withUrl: ClipMediaStateValue = ready
@@ -755,6 +758,8 @@ export class Footage extends Context.Service<
                     ? withUrl
                     : {
                         ...withUrl,
+                        durationUs: Micros.make(info.durationUs),
+                        fps: info.fps,
                         takenAt: DateTime.makeUnsafe(
                           Math.floor(
                             (info.shotAtUs + (shifts.get(info.camera) ?? 0)) /

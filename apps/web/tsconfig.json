@@ -19,6 +19,7 @@
           "effect/ui/UiSchema",
           "effect/ui/html/BrowserHost",
           "effect/ui/html/Html",
+          "effect/ui/html/HtmlSubscription",
           "effect/ui/html/testing/HtmlLocator",
           "effect/ui/html/testing/HtmlScene",
           "effect/ui/testing/Locator"

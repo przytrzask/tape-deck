@@ -4,8 +4,10 @@ import { Effect, Option, Schema } from "effect";
 import { DEFAULT_STAMP_WALL_US } from "../src/datestamp.js";
 import { lookFromSteps } from "../src/look.js";
 import {
+  ASPECT_RATIO,
   frameIndexAt,
   frameTimeUs,
+  framingScale,
   planFilm,
   segmentsAt,
 } from "../src/plan.js";
@@ -35,6 +37,7 @@ const toClips = (ranges: typeof Clips.Type): readonly PlanClip[] =>
 
 const plan = (ranges: typeof Clips.Type) =>
   planFilm({
+    aspect: "16:9",
     clips: toClips(ranges),
     fps: 30,
     framing: "fill",
@@ -99,6 +102,7 @@ describe("planFilm and segmentsAt", () => {
 
   it("drops clips with no length and keeps the cuts of the rest", () => {
     const film = planFilm({
+      aspect: "16:9",
       clips: [
         {
           id: "a",
@@ -132,6 +136,7 @@ describe("planFilm and segmentsAt", () => {
   it("stamps a clip with its wall-clock start, or the 1994 default without one", () => {
     const film = planFilm(
       {
+        aspect: "16:9",
         clips: toClips([
           { inUs: 0, lengthUs: 10 },
           { inUs: 0, lengthUs: 10 },
@@ -167,5 +172,66 @@ describe("planFilm and segmentsAt", () => {
         expect(frameIndexAt(fps, frameTimeUs(fps, frame))).toBe(frame);
       }),
     { arbitrary: { runs: 500 } }
+  );
+});
+
+const cuts = (ranges: typeof Clips.Type, fps: number) =>
+  planFilm({
+    aspect: "16:9",
+    clips: toClips(ranges),
+    fps,
+    framing: "fill",
+    look: filmLook,
+  }).segments.map((segment) => [segment.startUs, segment.endUs, segment.inUs]);
+
+describe("film settings", () => {
+  it.effect.prop(
+    "changing the frame rate moves no cut, because cuts are microseconds",
+    {
+      from: Schema.Literals([25, 30, 60]),
+      ranges: Clips,
+      to: Schema.Literals([25, 30, 60]),
+    },
+    ({ from, ranges, to }) =>
+      Effect.sync(() => {
+        expect(cuts(ranges, to)).toEqual(cuts(ranges, from));
+      })
+  );
+
+  const PORTRAIT = 9 / 16;
+  const WIDE = ASPECT_RATIO["16:9"];
+
+  it("fills a 16:9 film with the middle of a portrait clip", () => {
+    const scale = framingScale(PORTRAIT, WIDE, "fill");
+
+    expect(scale.x).toBe(1);
+    expect(scale.y).toBeCloseTo(PORTRAIT / WIDE);
+  });
+
+  it("fits a portrait clip into a 16:9 film with bars at the sides", () => {
+    const scale = framingScale(PORTRAIT, WIDE, "fit");
+
+    expect(scale.x).toBeCloseTo(WIDE / PORTRAIT);
+    expect(scale.y).toBe(1);
+  });
+
+  it.effect.prop(
+    "fill never shows past the clip's edges and fit always shows all of it",
+    {
+      film: Schema.Literals(["16:9", "4:3", "9:16"]),
+      source: Schema.Finite.check(
+        Schema.isBetween({ maximum: 4, minimum: 0.25 })
+      ),
+    },
+    ({ film, source }) =>
+      Effect.sync(() => {
+        const fill = framingScale(source, ASPECT_RATIO[film], "fill");
+        const fit = framingScale(source, ASPECT_RATIO[film], "fit");
+
+        expect(Math.max(fill.x, fill.y)).toBeCloseTo(1);
+        expect(Math.min(fill.x, fill.y)).toBeLessThanOrEqual(1 + 1e-9);
+        expect(Math.min(fit.x, fit.y)).toBeCloseTo(1);
+        expect(Math.max(fit.x, fit.y)).toBeGreaterThanOrEqual(1 - 1e-9);
+      })
   );
 });

@@ -5,33 +5,49 @@ import {
   clipRefId,
   createProject as newProject,
   looksOf,
+  moveClip as moveClipEdit,
   removeClip as removeClipEdit,
+  setClipLook as setClipLookEdit,
   setEffectParam as setEffectParamEdit,
   setLook as setLookEdit,
+  setSettings as setSettingsEdit,
+  setSound as setSoundEdit,
   slugOf,
+  splitClip as splitClipEdit,
   toggleEffect as toggleEffectEdit,
+  trimClip as trimClipEdit,
 } from "@tape-deck/domain";
 import type {
   AssetId,
   ProjectSnapshotValue,
   ProjectValue,
+  SourceFrames,
+  TimelineClipIdValue,
 } from "@tape-deck/domain";
 import {
   addClipContract,
   applyPresetContract,
   createProjectContract,
   getProjectContract,
+  moveClipContract,
+  redoContract,
   removeClipContract,
+  setClipLookContract,
   setEffectParamContract,
   setLookContract,
+  setSettingsContract,
+  setSoundContract,
+  splitClipContract,
   toggleEffectContract,
+  trimClipContract,
+  undoContract,
 } from "@tape-deck/domain/contracts";
 import { Effect, Option, Result } from "effect";
 
 import { Assets } from "../assets/assets.js";
 import { Footage } from "../footage/footage.js";
 import { ProjectStore } from "../projects/project-store.js";
-import type { ProjectEdit } from "../projects/project-store.js";
+import type { HistoryStep, ProjectEdit } from "../projects/project-store.js";
 
 type AssetIdValue = typeof AssetId.Type;
 
@@ -47,8 +63,10 @@ export const snapshotOf = (project: ProjectValue) =>
   Effect.gen(function* snapshotOfEffect() {
     const footage = yield* Footage;
     const assets = yield* Assets;
+    const store = yield* ProjectStore;
 
     const snapshot: ProjectSnapshotValue = {
+      history: yield* store.history(project.id),
       media: yield* footage.media(
         project.clips.map((clip) => clipRefId(clip.source))
       ),
@@ -185,4 +203,121 @@ export const applyPreset = implement(
       (project) => plain(applyPresetEdit(project, { preset })),
       () => []
     )
+);
+
+const plainEdit = <E>(projectId: string, edit: ProjectEdit<E>) =>
+  ProjectStore.use((store) => store.update(projectId, edit)).pipe(
+    Effect.flatMap(snapshotOf)
+  );
+
+const sourceFramesOf = (
+  projectId: string,
+  timelineClipId: TimelineClipIdValue
+) =>
+  Effect.gen(function* sourceFramesEffect() {
+    const store = yield* ProjectStore;
+    const footage = yield* Footage;
+    const project = yield* store.get(projectId);
+    const clip = project.clips.find((found) => found.id === timelineClipId);
+
+    if (clip === undefined) {
+      return { durationUs: 0, fps: 0 };
+    }
+
+    const clipId = clipRefId(clip.source);
+    const [known] = yield* footage.media([clipId]);
+
+    if (known?.durationUs !== undefined && known.fps !== undefined) {
+      const frames: SourceFrames = {
+        durationUs: known.durationUs,
+        fps: known.fps,
+      };
+
+      return frames;
+    }
+
+    const info = yield* footage.clipInfo(clipId);
+    const probed: SourceFrames = { durationUs: info.durationUs, fps: info.fps };
+
+    return probed;
+  });
+
+export const trimClip = implement(
+  trimClipContract,
+  ({ inUs, outUs, projectId, timelineClipId }) =>
+    Effect.gen(function* trimClipHandler() {
+      const source = yield* sourceFramesOf(projectId, timelineClipId);
+
+      return yield* plainEdit(projectId, (project) =>
+        trimClipEdit(project, { inUs, outUs, source, timelineClipId })
+      );
+    })
+);
+
+export const splitClip = implement(
+  splitClipContract,
+  ({ atUs, projectId, timelineClipId }) =>
+    Effect.gen(function* splitClipHandler() {
+      const source = yield* sourceFramesOf(projectId, timelineClipId);
+
+      return yield* plainEdit(projectId, (project) =>
+        splitClipEdit(project, { atUs, source, timelineClipId })
+      );
+    })
+);
+
+export const moveClip = implement(
+  moveClipContract,
+  ({ projectId, timelineClipId, toIndex }) =>
+    plainEdit(projectId, (project) =>
+      moveClipEdit(project, { timelineClipId, toIndex })
+    )
+);
+
+export const setClipLook = implement(
+  setClipLookContract,
+  ({ look, projectId, timelineClipId }) =>
+    lookEdit(
+      projectId,
+      (project) =>
+        setClipLookEdit(project, {
+          look: Option.fromNullOr(look),
+          timelineClipId,
+        }),
+      overlaysOf
+    )
+);
+
+export const setSound = implement(
+  setSoundContract,
+  ({ gain, projectId, timelineClipId }) =>
+    plainEdit(projectId, (project) =>
+      setSoundEdit(project, { gain, timelineClipId })
+    )
+);
+
+export const setSettings = implement(
+  setSettingsContract,
+  ({ projectId, ...settings }) =>
+    plainEdit(projectId, (project) =>
+      plain(setSettingsEdit(project, { settings }))
+    )
+);
+
+const historyStep = (projectId: string, direction: HistoryStep) =>
+  Effect.gen(function* historyStepEffect() {
+    const store = yield* ProjectStore;
+    const saved = yield* store.step(projectId, direction);
+
+    yield* prepareOverlays(saved);
+
+    return yield* snapshotOf(saved);
+  });
+
+export const undo = implement(undoContract, ({ projectId }) =>
+  historyStep(projectId, "undo")
+);
+
+export const redo = implement(redoContract, ({ projectId }) =>
+  historyStep(projectId, "redo")
 );

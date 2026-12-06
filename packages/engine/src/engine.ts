@@ -1,10 +1,16 @@
 import {
+  framingScale,
   frameIndexAt,
   frameTimeUs,
   overlayTimeUs,
   segmentsAt,
 } from "@tape-deck/domain";
-import type { EffectInstanceValue, FilmPlan, Segment } from "@tape-deck/domain";
+import type {
+  EffectInstanceValue,
+  FilmPlan,
+  FramingValue,
+  Segment,
+} from "@tape-deck/domain";
 import { Option } from "effect";
 
 import { COMMON, COPY, EFFECTS_BY_ID, SOURCE, VERT } from "./effects/index.js";
@@ -50,7 +56,15 @@ interface GhostState {
 
 type Uniforms = Readonly<Record<string, number>>;
 
-const FILL_FRAMING = 1;
+const sourceScale = (
+  sourceAspect: number,
+  filmAspect: number,
+  framing: FramingValue
+) => {
+  const scale = framingScale(sourceAspect, filmAspect, framing);
+
+  return { u_scaleX: scale.x, u_scaleY: scale.y } satisfies Uniforms;
+};
 
 const BLANK_ASPECT = 16 / 9;
 
@@ -279,10 +293,11 @@ class GlEngine implements Engine {
       this.#program(SOURCE),
       input.texture,
       targets[0],
-      {
-        u_fill: plan?.framing === "fit" ? 0 : FILL_FRAMING,
-        u_srcAspect: input.aspect,
-      },
+      sourceScale(
+        input.aspect,
+        this.#canvas.width / Math.max(1, this.#canvas.height),
+        plan?.framing ?? "fill"
+      ),
       moment
     );
     let current = targets[0].texture;

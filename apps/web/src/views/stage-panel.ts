@@ -1,8 +1,5 @@
-import { clipRefId } from "@tape-deck/domain";
-import type { ClipMediaStateValue, ProjectValue } from "@tape-deck/domain";
 import type { Html } from "effect/ui/html";
 
-import { Edits } from "../client/edit.js";
 import { QUALITY_EDGE } from "../features/stage/engine-stage.js";
 import { EditorMessage } from "./editor-state.js";
 import type { EditorMessageValue, EditorModelValue } from "./editor-state.js";
@@ -56,55 +53,3 @@ export const transport = (h: H, model: EditorModelValue, durationUs: number) =>
           .children(`NORMAL · ${QUALITY_EDGE.NORMAL}`)
       )
   );
-
-const previewLabel = (media: ClipMediaStateValue | undefined) => {
-  if (media === undefined || media.preview === "none") {
-    return "NO PREVIEW";
-  }
-
-  return media.preview === "ready" ? "" : "PREPARING…";
-};
-
-export const timelineStrip = (
-  h: H,
-  project: ProjectValue,
-  media: readonly ClipMediaStateValue[]
-) => {
-  const byClip = new Map(media.map((entry) => [entry.clipId, entry]));
-
-  return h.ol
-    .attr("aria-label", "Timeline")
-    .class("strip")
-    .children(
-      project.clips.map((clip) => {
-        const state = byClip.get(clipRefId(clip.source));
-        const note = previewLabel(state);
-
-        return h.li
-          .key(clip.id)
-          .class("tclip")
-          .children(
-            h.span.class("name").children(clip.source.file),
-            h.span
-              .class("hint")
-              .children(
-                `${timecode(clip.outUs - clip.inUs)}${note === "" ? "" : ` · ${note}`}`
-              ),
-            h.button
-              .attr("type", "button")
-              .class("x")
-              .attr(
-                "aria-label",
-                `Remove ${clip.source.file} from the timeline`
-              )
-              .on(
-                "click",
-                EditorMessage.RequestedEdit({
-                  edit: Edits.RemoveClip.make({ timelineClipId: clip.id }),
-                })
-              )
-              .children("×")
-          );
-      })
-    );
-};

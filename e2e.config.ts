@@ -9,10 +9,11 @@ export default {
         command: {
           args: [
             "-c",
-            'rm -rf ".e2e/data/$TAPEDECK_PORT" && exec node apps/cli/dist/cli.js serve',
+            'rm -rf ".e2e/data/$TAPEDECK_PORT" "$TAPEDECK_FOOTAGE_DIR" && sh scripts/make-fixture-footage.sh "$TAPEDECK_FOOTAGE_DIR" > /dev/null && exec node apps/cli/dist/cli.js serve',
           ],
           env: {
             TAPEDECK_DATA_DIR: ".e2e/data/{port}",
+            TAPEDECK_FOOTAGE_DIR: ".e2e/footage/{port}",
             TAPEDECK_HOST: "127.0.0.1",
             TAPEDECK_PORT: "{port}",
           },

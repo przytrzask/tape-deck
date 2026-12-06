@@ -1,4 +1,9 @@
-import { EffectId, ProjectSnapshot, ServerEvent } from "@tape-deck/domain";
+import {
+  EffectId,
+  ProjectSnapshot,
+  ServerEvent,
+  TimelineClipId,
+} from "@tape-deck/domain";
 import type { ProjectValue } from "@tape-deck/domain";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
@@ -6,11 +11,39 @@ import { UiSchema } from "effect/ui";
 import { Edit, applyEdit } from "../client/edit.js";
 import { Quality, Seek, StageEvent } from "../features/stage/engine-stage.js";
 
+export const ClipPart = Schema.Literals(["in", "out", "body"]);
+
+export type ClipPartValue = typeof ClipPart.Type;
+
+export const Drag = Schema.Struct({
+  moved: Schema.Boolean,
+  part: ClipPart,
+  startX: Schema.Finite,
+  timelineClipId: TimelineClipId,
+  usPerPx: Schema.Finite,
+});
+
+export type DragValue = typeof Drag.Type;
+
 export const EditorMessage = UiSchema.TaggedEnum({
+  CancelledDrag: {},
   ChangedQuality: { quality: Quality },
   ClickedBack: {},
   ClickedChip: { uid: Schema.Int },
+  ClickedClip: { timelineClipId: TimelineClipId },
   ClickedPlay: {},
+  ClickedTrack: {},
+  DraggedClip: { x: Schema.Finite },
+  MeasuredTrack: { width: Schema.Finite },
+  PressedClip: {
+    part: ClipPart,
+    timelineClipId: TimelineClipId,
+    x: Schema.Finite,
+  },
+  PressedRedo: {},
+  PressedSplit: {},
+  PressedUndo: {},
+  ReleasedClip: { x: Schema.Finite },
   DismissedError: {},
   FailedEdit: { message: Schema.String },
   FailedLoad: { message: Schema.String },
@@ -38,6 +71,7 @@ export const StageStats = Schema.Struct({
 
 export const EditorModel = Schema.Struct({
   drafts: Schema.Array(Edit),
+  drag: Schema.NullOr(Drag),
   error: Schema.NullOr(Schema.String),
   filter: Schema.String,
   hover: Schema.NullOr(EffectId),
@@ -47,16 +81,19 @@ export const EditorModel = Schema.Struct({
   quality: Quality,
   seek: Seek,
   selected: Schema.NullOr(Schema.Int),
+  selectedClip: Schema.NullOr(TimelineClipId),
   server: Schema.NullOr(ProjectSnapshot),
   stage: Schema.Literals(["starting", "running", "lost"]),
   stageMessage: Schema.String,
   stats: Schema.NullOr(StageStats),
+  trackWidth: Schema.Finite,
 });
 
 export type EditorModelValue = typeof EditorModel.Type;
 
 export const initialEditor: EditorModelValue = {
   drafts: [],
+  drag: null,
   error: null,
   filter: "",
   hover: null,
@@ -66,14 +103,17 @@ export const initialEditor: EditorModelValue = {
   quality: "NORMAL",
   seek: { atUs: 0, serial: 0 },
   selected: null,
+  selectedClip: null,
   server: null,
   stage: "starting",
   stageMessage: "",
   stats: null,
+  trackWidth: 0,
 };
 
-export const localProject = (
-  model: EditorModelValue
+const applied = (
+  model: EditorModelValue,
+  withDrafts: boolean
 ): ProjectValue | undefined => {
   if (model.server === null) {
     return undefined;
@@ -81,9 +121,16 @@ export const localProject = (
 
   let { project } = model.server;
 
-  for (const edit of [...model.pending, ...model.drafts]) {
+  for (const edit of withDrafts
+    ? [...model.pending, ...model.drafts]
+    : model.pending) {
     project = applyEdit(project, edit);
   }
 
   return project;
 };
+
+export const localProject = (model: EditorModelValue) => applied(model, true);
+
+export const savedOrPending = (model: EditorModelValue) =>
+  applied(model, false);

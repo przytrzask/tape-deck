@@ -25,6 +25,7 @@ import { Edits } from "../client/edit.js";
 import type { EditValue } from "../client/edit.js";
 import { EditorMessage } from "./editor-state.js";
 import type { EditorMessageValue } from "./editor-state.js";
+import type { LookScope } from "./timeline-model.js";
 
 type H = Html.H<EditorMessageValue>;
 
@@ -36,8 +37,6 @@ export interface OverlayChoices {
 const decodeAsset = Schema.decodeUnknownOption(AssetId);
 
 const edit = (value: EditValue) => EditorMessage.RequestedEdit({ edit: value });
-
-const setLook = (look: LookValue) => edit(Edits.SetLook.make({ look }));
 
 export const CHIP_TYPE = "application/x-tape-deck-effect";
 
@@ -56,11 +55,11 @@ export const chipLabel = (instance: EffectInstanceValue) =>
 
 export const effectList = (
   h: H,
-  look: LookValue,
+  scope: LookScope,
   filter: string,
   firstOverlay: string | null
 ) => {
-  const active = effectsIn(look);
+  const active = effectsIn(scope.look);
   const query = filter.trim().toUpperCase();
 
   const shown = EFFECTS.filter(
@@ -96,13 +95,12 @@ export const effectList = (
                   .on(
                     "click",
                     edit(
-                      Edits.ToggleEffect.make({
-                        effectId: effect.id,
-                        overlay:
-                          effect.id === "overlay"
-                            ? Option.getOrNull(decodeAsset(firstOverlay))
-                            : null,
-                      })
+                      scope.toggle(
+                        effect.id,
+                        effect.id === "overlay"
+                          ? Option.getOrNull(decodeAsset(firstOverlay))
+                          : null
+                      )
                     )
                   )
                   .on(
@@ -129,7 +127,7 @@ export const effectList = (
     );
 };
 
-export const looksList = (h: H) =>
+export const looksList = (h: H, scope: LookScope) =>
   h.nav
     .attr("aria-label", "Looks")
     .class("looks")
@@ -139,13 +137,43 @@ export const looksList = (h: H) =>
           .key(preset)
           .attr("type", "button")
           .class("preset")
-          .on("click", edit(Edits.ApplyPreset.make({ preset })))
+          .on("click", edit(scope.preset(preset)))
           .children(preset)
       )
     );
 
-export const chainChips = (h: H, look: LookValue, selected: number | null) =>
-  h.div.class("chainbar").children(
+const scopeName = (scope: LookScope) =>
+  scope.clip === undefined
+    ? "WHOLE FILM"
+    : (scope.clip.source.file.split(".")[0] ?? scope.clip.source.file);
+
+const scopeBar = (h: H, scope: LookScope, ownLook: EditValue | undefined) =>
+  h.div
+    .class("scope")
+    .attr("role", "status")
+    .attr("aria-label", "Look scope")
+    .children(
+      "EDITING LOOK OF ",
+      h.b(scope.own ? `${scopeName(scope)} · OWN LOOK` : "WHOLE FILM"),
+      ownLook !== undefined &&
+        h.button
+          .attr("type", "button")
+          .attr("aria-pressed", scope.own ? "true" : "false")
+          .class(scope.own ? "on" : "")
+          .on("click", edit(ownLook))
+          .children(scope.own ? "USE FILM LOOK" : "OWN LOOK")
+    );
+
+export const chainChips = (
+  h: H,
+  scope: LookScope,
+  selected: number | null,
+  ownLook: EditValue | undefined
+) => {
+  const { look } = scope;
+  const commit = (next: LookValue) => edit(scope.commit(next));
+
+  return h.div.class("chainbar").children(
     h.ul
       .attr("aria-label", "Chain")
       .class("chain")
@@ -175,7 +203,7 @@ export const chainChips = (h: H, look: LookValue, selected: number | null) =>
               const at = look.effects.indexOf(instance);
 
               return Number.isInteger(moved) && moved !== instance.uid
-                ? setLook(moveInstance(look, moved, at))
+                ? commit(moveInstance(look, moved, at))
                 : undefined;
             })
             .children(
@@ -196,7 +224,7 @@ export const chainChips = (h: H, look: LookValue, selected: number | null) =>
                 .attr("type", "button")
                 .class("x")
                 .attr("aria-label", `Remove ${chipLabel(instance)}`)
-                .on("click", setLook(removeInstance(look, instance.uid)))
+                .on("click", commit(removeInstance(look, instance.uid)))
                 .children("×")
             )
         )
@@ -204,8 +232,10 @@ export const chainChips = (h: H, look: LookValue, selected: number | null) =>
     look.effects.length === 0 &&
       h.span
         .class("hint")
-        .children("CLICK AN EFFECT TO ADD IT · DRAG TO REORDER")
+        .children("CLICK AN EFFECT TO ADD IT · DRAG TO REORDER"),
+    scopeBar(h, scope, ownLook)
   );
+};
 
 export const effectDescription = (
   h: H,
@@ -304,7 +334,7 @@ const paramRow = (h: H, instance: EffectInstanceValue, param: ParamSpec) => {
 
 const overlayPicker = (
   h: H,
-  look: LookValue,
+  scope: LookScope,
   instance: EffectInstanceValue,
   overlays: OverlayChoices
 ) => {
@@ -318,7 +348,11 @@ const overlayPicker = (
           .attr("id", id)
           .value(current)
           .on("change", ({ value }) =>
-            setLook(setInstanceOverlay(look, instance.uid, decodeAsset(value)))
+            edit(
+              scope.commit(
+                setInstanceOverlay(scope.look, instance.uid, decodeAsset(value))
+              )
+            )
           )
           .children(
             h.option.attr("value", "").children("NO VIDEO"),
@@ -335,10 +369,12 @@ const overlayPicker = (
 
 export const paramsPanel = (
   h: H,
-  look: LookValue,
+  scope: LookScope,
   selected: number | null,
   overlays: OverlayChoices
 ) => {
+  const { look } = scope;
+  const commit = (next: LookValue) => edit(scope.commit(next));
   const instance = selected === null ? undefined : findInstance(look, selected);
 
   if (instance === undefined) {
@@ -353,7 +389,7 @@ export const paramsPanel = (
   return h.section.attr("aria-label", "Parameters").children(
     h.h2.class("hdr").children(effectLabel(instance.effectId)),
     instance.effectId === "overlay" &&
-      overlayPicker(h, look, instance, overlays),
+      overlayPicker(h, scope, instance, overlays),
     EFFECT_PARAMS[instance.effectId].map((param) =>
       paramRow(h, instance, param)
     ),
@@ -363,16 +399,16 @@ export const paramsPanel = (
         .class(instance.enabled ? "" : "on")
         .on(
           "click",
-          setLook(setInstanceEnabled(look, instance.uid, !instance.enabled))
+          commit(setInstanceEnabled(look, instance.uid, !instance.enabled))
         )
         .children(instance.enabled ? "BYPASS" : "BYPASSED"),
       h.button
         .attr("type", "button")
-        .on("click", setLook(resetInstance(look, instance.uid)))
+        .on("click", commit(resetInstance(look, instance.uid)))
         .children("RESET"),
       h.button
         .attr("type", "button")
-        .on("click", setLook(removeInstance(look, instance.uid)))
+        .on("click", commit(removeInstance(look, instance.uid)))
         .children("REMOVE")
     )
   );

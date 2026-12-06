@@ -25,6 +25,7 @@ const fixturePlan = (steps: readonly LookStep[]) =>
         },
       ],
       fps: FIXTURE.fps,
+      aspect: "16:9",
       framing: "fill",
       look: lookFromSteps(steps),
     },

@@ -24,11 +24,19 @@ import {
   TripId,
   TripSummary,
 } from "./footage.js";
-import { AssetId, ProjectId, Revision } from "./ids.js";
+import { AssetId, Micros, ProjectId, Revision } from "./ids.js";
 import { ClipPreview, Job, JobId } from "./jobs.js";
 import { Look } from "./look.js";
+import { Aspect, Framing } from "./plan.js";
 import { PresetName } from "./presets.js";
-import { ProjectSnapshot, Settings, TimelineClipId } from "./project.js";
+import {
+  Fps,
+  Gain,
+  ProjectSnapshot,
+  Resolution,
+  Settings,
+  TimelineClipId,
+} from "./project.js";
 
 export const ProjectSummary = Schema.Struct({
   id: ProjectId,
@@ -236,6 +244,96 @@ export const applyPresetContract = defineContract("applyPreset", {
   output: ProjectSnapshot,
 });
 
+const sourceEditFailure = Schema.Union([
+  ...projectFailures,
+  EditRejected,
+  FootageUnavailable,
+  ClipNotFound,
+  ClipUnreadable,
+]);
+
+export const trimClipContract = defineContract("trimClip", {
+  description:
+    "Trim one timeline clip: it plays its footage from `inUs` to `outUs` (microseconds into the footage clip, not film time). Both snap to the nearest frame of the footage, stay inside it, and keep at least one frame.",
+  failure: sourceEditFailure,
+  input: projectInput({
+    inUs: Micros,
+    outUs: Micros,
+    timelineClipId: TimelineClipId,
+  }),
+  output: ProjectSnapshot,
+});
+
+export const splitClipContract = defineContract("splitClip", {
+  description:
+    "Split one timeline clip in two at `atUs` (microseconds into the footage clip, snapped to its nearest frame). Both parts get new ids and keep the clip's look, sound and transition; an OWN LOOK is copied with new uids.",
+  failure: sourceEditFailure,
+  input: projectInput({ atUs: Micros, timelineClipId: TimelineClipId }),
+  output: ProjectSnapshot,
+});
+
+export const moveClipContract = defineContract("moveClip", {
+  description:
+    "Move one timeline clip so that it ends up at index `toIndex` (0 is the first clip).",
+  failure: editFailure,
+  input: projectInput({
+    timelineClipId: TimelineClipId,
+    toIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }),
+  output: ProjectSnapshot,
+});
+
+export const setClipLookContract = defineContract("setClipLook", {
+  description:
+    "Give one timeline clip its own look (OWN LOOK), or pass `look: null` to return it to the film's look. Every `uid` must be unique in the whole project: start a copy of the film look at the next free uid. Overlay videos it names start preparing.",
+  failure: lookEditFailure,
+  input: projectInput({
+    look: Schema.NullOr(Look),
+    timelineClipId: TimelineClipId,
+  }),
+  output: ProjectSnapshot,
+});
+
+export const setSoundContract = defineContract("setSound", {
+  description:
+    "Set a sound level (0 silent, 1 as recorded, up to 2). Without `timelineClipId` it sets the film's clip sound, which plays under the music. With it, it sets that clip's own level; `gain: null` returns the clip to the film's level.",
+  failure: editFailure,
+  input: projectInput({
+    gain: Schema.NullOr(Gain),
+    timelineClipId: Schema.optionalKey(TimelineClipId),
+  }),
+  output: ProjectSnapshot,
+});
+
+export const setSettingsContract = defineContract("setSettings", {
+  description:
+    "Change the film's settings: aspect (16:9, 4:3, 9:16), framing of clips that do not fit (fill crops, fit adds bars), export resolution and frame rate. Fields left out keep their value. Cuts stay where they are when the frame rate changes.",
+  failure: editFailure,
+  input: projectInput({
+    aspect: Schema.optionalKey(Aspect),
+    fps: Schema.optionalKey(Fps),
+    framing: Schema.optionalKey(Framing),
+    resolution: Schema.optionalKey(Resolution),
+  }),
+  output: ProjectSnapshot,
+});
+
+export const undoContract = defineContract("undo", {
+  description:
+    "Undo the project's last edit, whoever made it (the browser or an agent). The host keeps the last 100 edits per project in memory, so a restart clears them; `history` in the snapshot says how many steps undo and redo have.",
+  failure: editFailure,
+  input: projectInput({}),
+  output: ProjectSnapshot,
+});
+
+export const redoContract = defineContract("redo", {
+  description:
+    "Redo the edit the last `undo` took back. Any other edit clears what redo can bring back.",
+  failure: editFailure,
+  input: projectInput({}),
+  output: ProjectSnapshot,
+});
+
 export const listOverlaysContract = defineContract("listOverlays", {
   annotations: { idempotent: true, readOnly: true },
   description:
@@ -262,5 +360,13 @@ export const contracts = [
   toggleEffectContract,
   setEffectParamContract,
   applyPresetContract,
+  trimClipContract,
+  splitClipContract,
+  moveClipContract,
+  setClipLookContract,
+  setSoundContract,
+  setSettingsContract,
+  undoContract,
+  redoContract,
   listOverlaysContract,
 ] as const;

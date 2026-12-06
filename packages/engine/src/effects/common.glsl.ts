@@ -24,13 +24,9 @@ export interface Pass {
 }
 
 export const SOURCE: Pass = {
-  frag: `uniform float u_srcAspect; uniform float u_fill;
+  frag: `uniform float u_scaleX; uniform float u_scaleY;
 void main(){
-  float r = u_srcAspect / (u_res.x / u_res.y);
-  vec2 s = v_uv - .5;
-  if (u_fill > .5) { if (r > 1.) s.x /= r; else s.y *= r; }
-  else            { if (r > 1.) s.y *= r; else s.x /= r; }
-  s += .5;
+  vec2 s = (v_uv - .5) * vec2(u_scaleX, u_scaleY) + .5;
   o = (any(lessThan(s, vec2(0.))) || any(greaterThan(s, vec2(1.)))) ? vec4(0, 0, 0, 1) : vec4(texture(u_tex, s).rgb, 1.);
 }`,
   id: "source",

@@ -4,14 +4,7 @@ import { OverlayPreview } from "./assets.js";
 import { ClipId, PreviewState, TripId, clipIdOf } from "./footage.js";
 import { AssetId, Micros, ProjectId, Revision } from "./ids.js";
 import { Look } from "./look.js";
-import { Framing } from "./plan.js";
-
-export const Aspect = Schema.Literals(["16:9", "4:3", "9:16"]).annotate({
-  description:
-    "The film's shape: `16:9` (wide), `4:3` (TV) or `9:16` (stories)",
-});
-
-export type AspectValue = typeof Aspect.Type;
+import { Aspect, Framing } from "./plan.js";
 
 export const Resolution = Schema.Literals(["1080p", "4K"]).annotate({
   description: "The export resolution",
@@ -114,12 +107,28 @@ export type ProjectValue = typeof Project.Type;
 
 export const ClipMediaState = Schema.Struct({
   clipId: ClipId,
+  durationUs: Schema.optionalKey(
+    Micros.annotate({
+      description: "The footage clip's full length, from the trip index",
+    })
+  ),
+  fps: Schema.optionalKey(
+    Schema.Finite.annotate({
+      description:
+        "The footage clip's frame rate; trims and splits snap to its frames",
+    })
+  ),
   preview: PreviewState,
   previewUrl: Schema.optionalKey(Schema.String),
   takenAt: Schema.optionalKey(
     Schema.DateTimeUtc.annotate({
       description:
         "When the clip started (wall clock after the trip's clock fix), from the trip index",
+    })
+  ),
+  thumbnails: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description: "URLs of the clip's thumbnails that exist so far",
     })
   ),
 }).annotate({
@@ -129,7 +138,18 @@ export const ClipMediaState = Schema.Struct({
 
 export type ClipMediaStateValue = typeof ClipMediaState.Type;
 
+export const EditHistory = Schema.Struct({
+  redo: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  undo: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+}).annotate({
+  description:
+    "How many edits `undo` and `redo` can step through. The history lives in the host's memory, so a restart clears it",
+});
+
+export type EditHistoryValue = typeof EditHistory.Type;
+
 export const ProjectSnapshot = Schema.Struct({
+  history: EditHistory,
   media: Schema.Array(ClipMediaState),
   overlays: Schema.Array(OverlayPreview).annotate({
     description:

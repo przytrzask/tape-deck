@@ -154,6 +154,7 @@ export const FootagePanelNoDeps = Html.component({
                     "title",
                     `${clip.file} · ${clip.width}×${clip.height} · ${clip.camera}`
                   )
+                  .attr("aria-label", `Add ${clip.file}`)
                   .class(
                     "clip",
                     clip.orientation === "portrait" && "portrait",

@@ -9,6 +9,7 @@ import { Micros, ProjectId, Revision } from "./ids.js";
 import type { AssetId } from "./ids.js";
 import { lookFromSteps, instanceFromStep } from "./look.js";
 import type { EffectInstanceValue, LookValue } from "./look.js";
+import { frameIndexAt, frameTimeUs } from "./plan.js";
 import { presetNamed } from "./presets.js";
 import type { PresetNameValue } from "./presets.js";
 import { DEFAULT_SETTINGS, TimelineClipId } from "./project.js";
@@ -389,3 +390,319 @@ export const removeClip = (
 
 export const effectsIn = (look: LookValue): ReadonlySet<EffectIdValue> =>
   new Set(look.effects.map((instance) => instance.effectId));
+
+const missingClip = (project: ProjectValue, timelineClipId: string) =>
+  reject(
+    project,
+    `There is no clip ${timelineClipId} on the timeline of ${project.id}. Fix: call getProject and use a clip id from \`clips\`.`
+  );
+
+const clipOn = (project: ProjectValue, timelineClipId: string) =>
+  project.clips.find((clip) => clip.id === timelineClipId);
+
+const replaceClip = (
+  project: ProjectValue,
+  timelineClipId: string,
+  replacement: readonly TimelineClipValue[]
+): ProjectValue => ({
+  ...project,
+  clips: project.clips.flatMap((clip) =>
+    clip.id === timelineClipId ? replacement : [clip]
+  ),
+});
+
+export interface SourceFrames {
+  readonly durationUs: number;
+  readonly fps: number;
+}
+
+const framesPerSecond = (source: SourceFrames) =>
+  Number.isFinite(source.fps) && source.fps > 0 ? source.fps : 1_000_000;
+
+const nearestFrame = (us: number, source: SourceFrames) =>
+  Math.round((us * framesPerSecond(source)) / 1_000_000);
+
+const frameStart = (frame: number, source: SourceFrames) =>
+  frameTimeUs(framesPerSecond(source), frame);
+
+const frameCount = (source: SourceFrames) =>
+  frameIndexAt(framesPerSecond(source), Math.trunc(source.durationUs) - 1) + 1;
+
+const frameEnd = (frame: number, source: SourceFrames) =>
+  frame >= frameCount(source)
+    ? Math.trunc(source.durationUs)
+    : frameStart(frame, source);
+
+export const snapToFrame = (us: number, source: SourceFrames) =>
+  frameEnd(
+    Math.max(0, Math.min(frameCount(source), nearestFrame(us, source))),
+    source
+  );
+
+const sourceProblem = (source: SourceFrames) =>
+  Number.isFinite(source.durationUs) && source.durationUs >= 1
+    ? undefined
+    : "The footage clip has no length in the trip index. Fix: call listClips for its trip so the host probes it again.";
+
+const microsOf = (us: number) => Micros.make(Math.trunc(us));
+
+const trimmedRange = (
+  clip: TimelineClipValue,
+  input: { readonly inUs: number; readonly outUs: number },
+  source: SourceFrames
+) => {
+  const last = frameCount(source);
+  const clampFrame = (frame: number) => Math.max(0, Math.min(last, frame));
+  let inFrame = clampFrame(nearestFrame(input.inUs, source));
+
+  let outFrame =
+    input.outUs >= source.durationUs
+      ? last
+      : clampFrame(nearestFrame(input.outUs, source));
+
+  if (outFrame <= inFrame) {
+    if (inFrame === nearestFrame(clip.inUs, source)) {
+      outFrame = Math.min(last, inFrame + 1);
+      inFrame = outFrame - 1;
+    } else {
+      inFrame = Math.max(0, outFrame - 1);
+      outFrame = inFrame + 1;
+    }
+  }
+
+  return {
+    inUs: microsOf(frameStart(inFrame, source)),
+    outUs: microsOf(frameEnd(outFrame, source)),
+  };
+};
+
+export const trimClip = (
+  project: ProjectValue,
+  input: {
+    readonly inUs: number;
+    readonly outUs: number;
+    readonly source: SourceFrames;
+    readonly timelineClipId: TimelineClipIdValue;
+  }
+): EditResult => {
+  const clip = clipOn(project, input.timelineClipId);
+
+  if (clip === undefined) {
+    return missingClip(project, input.timelineClipId);
+  }
+
+  const problem = sourceProblem(input.source);
+
+  if (problem !== undefined) {
+    return reject(project, problem);
+  }
+
+  if (
+    !Number.isFinite(input.inUs) ||
+    !Number.isFinite(input.outUs) ||
+    input.outUs <= input.inUs
+  ) {
+    return reject(
+      project,
+      `The trim of ${clip.id} ends at ${input.outUs} µs, which is not after its start ${input.inUs} µs. Fix: send an outUs greater than inUs, both microseconds into the footage clip (0 to ${Math.trunc(input.source.durationUs)}).`
+    );
+  }
+
+  return Result.succeed(
+    replaceClip(project, clip.id, [
+      { ...clip, ...trimmedRange(clip, input, input.source) },
+    ])
+  );
+};
+
+export const renumberLook = (look: LookValue, firstUid: number): LookValue => ({
+  effects: look.effects.map((instance, index) => ({
+    ...instance,
+    uid: firstUid + index,
+  })),
+});
+
+export const splitClip = (
+  project: ProjectValue,
+  input: {
+    readonly atUs: number;
+    readonly source: SourceFrames;
+    readonly timelineClipId: TimelineClipIdValue;
+  }
+): EditResult => {
+  const clip = clipOn(project, input.timelineClipId);
+
+  if (clip === undefined) {
+    return missingClip(project, input.timelineClipId);
+  }
+
+  const atUs = Number.isFinite(input.atUs)
+    ? snapToFrame(input.atUs, input.source)
+    : Number.NaN;
+
+  if (!(atUs > clip.inUs) || !(atUs < clip.outUs)) {
+    return reject(
+      project,
+      `Clip ${clip.id} cannot be split at ${input.atUs} µs: both parts need at least one frame. Fix: send an atUs between its inUs ${clip.inUs} and outUs ${clip.outUs} (microseconds into the footage clip), at least one frame from each end.`
+    );
+  }
+
+  const firstId = nextClipId(project);
+  const secondId = TimelineClipId.make(`clip-${clipNumber(firstId) + 1}`);
+
+  return Result.succeed(
+    replaceClip(project, clip.id, [
+      { ...clip, id: firstId, outUs: microsOf(atUs) },
+      {
+        ...clip,
+        id: secondId,
+        inUs: microsOf(atUs),
+        look: clip.look.pipe(
+          Option.map((look) => renumberLook(look, nextUid(project)))
+        ),
+      },
+    ])
+  );
+};
+
+export const moveClip = (
+  project: ProjectValue,
+  input: {
+    readonly timelineClipId: TimelineClipIdValue;
+    readonly toIndex: number;
+  }
+): EditResult => {
+  const clip = clipOn(project, input.timelineClipId);
+
+  if (clip === undefined) {
+    return missingClip(project, input.timelineClipId);
+  }
+
+  const last = project.clips.length - 1;
+
+  if (
+    !Number.isInteger(input.toIndex) ||
+    input.toIndex < 0 ||
+    input.toIndex > last
+  ) {
+    return reject(
+      project,
+      `Position ${input.toIndex} is outside the timeline, which has ${project.clips.length} clips. Fix: pass a toIndex from 0 to ${last}.`
+    );
+  }
+
+  const rest = project.clips.filter((other) => other.id !== clip.id);
+
+  return Result.succeed({
+    ...project,
+    clips: [
+      ...rest.slice(0, input.toIndex),
+      clip,
+      ...rest.slice(input.toIndex),
+    ],
+  });
+};
+
+const uidsOutside = (project: ProjectValue, timelineClipId: string) =>
+  new Set(
+    [
+      project.look,
+      ...project.clips.flatMap((clip) =>
+        clip.id === timelineClipId ? [] : Option.toArray(clip.look)
+      ),
+    ].flatMap((look) => look.effects.map((effect) => effect.uid))
+  );
+
+export const setClipLook = (
+  project: ProjectValue,
+  input: {
+    readonly look: Option.Option<LookValue>;
+    readonly timelineClipId: TimelineClipIdValue;
+  }
+): EditResult => {
+  const clip = clipOn(project, input.timelineClipId);
+
+  if (clip === undefined) {
+    return missingClip(project, input.timelineClipId);
+  }
+
+  if (Option.isNone(input.look)) {
+    return Result.succeed(
+      replaceClip(project, clip.id, [{ ...clip, look: Option.none() }])
+    );
+  }
+
+  const problem = lookProblem(input.look.value, uidsOutside(project, clip.id));
+
+  if (problem !== undefined) {
+    return reject(project, `The look of ${clip.id} was not saved. ${problem}`);
+  }
+
+  return Result.succeed(
+    replaceClip(project, clip.id, [
+      {
+        ...clip,
+        look: Option.some({
+          effects: input.look.value.effects.map(withDefaults),
+        }),
+      },
+    ])
+  );
+};
+
+export const ownLookOf = (project: ProjectValue): LookValue =>
+  renumberLook(project.look, nextUid(project));
+
+const gainProblem = (gain: number) =>
+  Number.isFinite(gain) && gain >= 0 && gain <= 2
+    ? undefined
+    : `A sound level is between 0 (silent) and 2, not ${gain}. Fix: send a gain in that range, for example 1 for the sound as recorded.`;
+
+export const setSound = (
+  project: ProjectValue,
+  input: {
+    readonly gain: number | null;
+    readonly timelineClipId?: TimelineClipIdValue | undefined;
+  }
+): EditResult => {
+  const problem = input.gain === null ? undefined : gainProblem(input.gain);
+
+  if (problem !== undefined) {
+    return reject(project, problem);
+  }
+
+  if (input.timelineClipId === undefined) {
+    return input.gain === null
+      ? reject(
+          project,
+          "The film's clip sound needs a level. Fix: send a gain from 0 to 2, or pass timelineClipId to set one clip back to the film level."
+        )
+      : Result.succeed({ ...project, clipSound: input.gain });
+  }
+
+  const clip = clipOn(project, input.timelineClipId);
+
+  if (clip === undefined) {
+    return missingClip(project, input.timelineClipId);
+  }
+
+  return Result.succeed(
+    replaceClip(project, clip.id, [
+      { ...clip, sound: Option.fromNullOr(input.gain) },
+    ])
+  );
+};
+
+export const setSettings = (
+  project: ProjectValue,
+  input: { readonly settings: Partial<SettingsValue> }
+): ProjectValue => ({
+  ...project,
+  settings: { ...project.settings, ...input.settings },
+});
+
+export const filmLengthUs = (project: ProjectValue) =>
+  project.clips.reduce(
+    (sum, clip) => sum + Math.max(0, clip.outUs - clip.inUs),
+    0
+  );

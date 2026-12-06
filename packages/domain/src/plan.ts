@@ -11,6 +11,39 @@ export const Framing = Schema.Literals(["fill", "fit"]).annotate({
 
 export type FramingValue = typeof Framing.Type;
 
+export const Aspect = Schema.Literals(["16:9", "4:3", "9:16"]).annotate({
+  description:
+    "The film's shape: `16:9` (wide), `4:3` (TV) or `9:16` (stories)",
+});
+
+export type AspectValue = typeof Aspect.Type;
+
+export const ASPECT_RATIO: Readonly<Record<AspectValue, number>> = {
+  "16:9": 16 / 9,
+  "4:3": 4 / 3,
+  "9:16": 9 / 16,
+};
+
+export interface FramingScale {
+  readonly x: number;
+  readonly y: number;
+}
+
+export const framingScale = (
+  sourceAspect: number,
+  filmAspect: number,
+  framing: FramingValue
+): FramingScale => {
+  const ratio = sourceAspect / filmAspect;
+  const wider = ratio > 1;
+
+  if (framing === "fill") {
+    return wider ? { x: 1 / ratio, y: 1 } : { x: 1, y: ratio };
+  }
+
+  return wider ? { x: 1, y: ratio } : { x: 1 / ratio, y: 1 };
+};
+
 export const SegmentSchema = Schema.Struct({
   clipId: Schema.String,
   endUs: Schema.Finite,
@@ -23,6 +56,7 @@ export const SegmentSchema = Schema.Struct({
 });
 
 export const FilmPlanSchema = Schema.Struct({
+  aspect: Aspect,
   durationUs: Schema.Finite,
   fps: Schema.Finite,
   framing: Framing,
@@ -41,6 +75,7 @@ export interface PlanClip {
 }
 
 export interface PlanInput {
+  readonly aspect: AspectValue;
   readonly clips: readonly PlanClip[];
   readonly fps: number;
   readonly framing: FramingValue;
@@ -63,6 +98,7 @@ export interface Segment {
 }
 
 export interface FilmPlan {
+  readonly aspect: AspectValue;
   readonly durationUs: number;
   readonly fps: number;
   readonly framing: FramingValue;
@@ -105,6 +141,7 @@ export const planFilm = (
   }
 
   return {
+    aspect: input.aspect,
     durationUs: startUs,
     fps: input.fps,
     framing: input.framing,

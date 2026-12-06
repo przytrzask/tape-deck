@@ -1,5 +1,6 @@
 import {
   DataFolderFailed,
+  EditRejected,
   Project,
   ProjectChanged,
   ProjectExists,
@@ -7,7 +8,7 @@ import {
   ProjectUnreadable,
   Revision,
 } from "@tape-deck/domain";
-import type { ProjectValue } from "@tape-deck/domain";
+import type { EditHistoryValue, ProjectValue } from "@tape-deck/domain";
 import type { Result } from "effect";
 import {
   Context,
@@ -25,6 +26,17 @@ import { Events } from "../events/events.js";
 import { cachePaths } from "../footage/cache-paths.js";
 
 export const PROJECT_FILE = "project.json";
+
+export const HISTORY_LIMIT = 100;
+
+interface History {
+  readonly redo: readonly ProjectValue[];
+  readonly undo: readonly ProjectValue[];
+}
+
+const NO_HISTORY: History = { redo: [], undo: [] };
+
+export type HistoryStep = "redo" | "undo";
 
 const ProjectJson = Schema.toCodecJson(Project);
 
@@ -65,6 +77,11 @@ export class ProjectStore extends Context.Service<
     readonly get: (
       projectId: string
     ) => Effect.Effect<ProjectValue, ProjectStoreError>;
+    readonly history: (projectId: string) => Effect.Effect<EditHistoryValue>;
+    readonly step: (
+      projectId: string,
+      direction: HistoryStep
+    ) => Effect.Effect<ProjectValue, EditRejected | ProjectStoreError>;
     readonly update: <E>(
       projectId: string,
       edit: ProjectEdit<E>
@@ -96,6 +113,18 @@ export class ProjectStore extends Context.Service<
 
           return [made, new Map(all).set(projectId, made)];
         });
+
+      const histories = yield* SynchronizedRef.make(new Map<string, History>());
+
+      const historyOf = (projectId: string) =>
+        SynchronizedRef.get(histories).pipe(
+          Effect.map((all) => all.get(projectId) ?? NO_HISTORY)
+        );
+
+      const setHistory = (projectId: string, next: History) =>
+        SynchronizedRef.update(histories, (all) =>
+          new Map(all).set(projectId, next)
+        );
 
       const serialized =
         (projectId: string) =>
@@ -173,14 +202,68 @@ export class ProjectStore extends Context.Service<
           const current = yield* get(projectId);
           const edited = yield* Effect.fromResult(edit(current));
 
-          return yield* write({
+          const saved = yield* write({
             ...edited,
             id: current.id,
             revision: Revision.make(current.revision + 1),
           });
+
+          const past = yield* historyOf(projectId);
+
+          yield* setHistory(projectId, {
+            redo: [],
+            undo: [...past.undo, current].slice(-HISTORY_LIMIT),
+          });
+
+          return saved;
         }).pipe(serialized(projectId));
 
-      return ProjectStore.of({ create, get, update });
+      const step = (projectId: string, direction: HistoryStep) =>
+        Effect.gen(function* stepHistory() {
+          const current = yield* get(projectId);
+          const past = yield* historyOf(projectId);
+          const from = direction === "undo" ? past.undo : past.redo;
+          const target = from.at(-1);
+
+          if (target === undefined) {
+            return yield* new EditRejected({
+              message: `There is nothing to ${direction} in ${projectId}. The host keeps the last ${HISTORY_LIMIT} edits in memory and forgets them on restart. Fix: check \`history\` in the project snapshot before calling ${direction}, or restore a saved version.`,
+              projectId,
+            });
+          }
+
+          const saved = yield* write({
+            ...target,
+            id: current.id,
+            revision: Revision.make(current.revision + 1),
+          });
+
+          const rest = from.slice(0, -1);
+
+          const other = [
+            ...(direction === "undo" ? past.redo : past.undo),
+            current,
+          ].slice(-HISTORY_LIMIT);
+
+          yield* setHistory(
+            projectId,
+            direction === "undo"
+              ? { redo: other, undo: rest }
+              : { redo: rest, undo: other }
+          );
+
+          return saved;
+        }).pipe(serialized(projectId));
+
+      const history = (projectId: string) =>
+        historyOf(projectId).pipe(
+          Effect.map((past) => ({
+            redo: past.redo.length,
+            undo: past.undo.length,
+          }))
+        );
+
+      return ProjectStore.of({ create, get, history, step, update });
     })
   );
 }

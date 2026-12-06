@@ -1,4 +1,4 @@
-import { Aspect, FilmPlanSchema, segmentsAt } from "@tape-deck/domain";
+import { ASPECT_RATIO, FilmPlanSchema, segmentsAt } from "@tape-deck/domain";
 import type { AspectValue, FilmPlan } from "@tape-deck/domain";
 import { createEngine } from "@tape-deck/engine";
 import type { Engine } from "@tape-deck/engine";
@@ -24,12 +24,6 @@ export const QUALITY_EDGE: Readonly<Record<QualityValue, number>> = {
   NORMAL: 960,
 };
 
-const ASPECT_RATIO: Readonly<Record<AspectValue, number>> = {
-  "16:9": 16 / 9,
-  "4:3": 4 / 3,
-  "9:16": 9 / 16,
-};
-
 export const MediaUrl = Schema.Struct({
   key: Schema.String,
   url: Schema.String,
@@ -38,7 +32,6 @@ export const MediaUrl = Schema.Struct({
 export const Seek = Schema.Struct({ atUs: Schema.Finite, serial: Schema.Int });
 
 export const StageArgs = {
-  aspect: Aspect,
   overlays: Schema.Array(MediaUrl),
   plan: FilmPlanSchema,
   playing: Schema.Boolean,
@@ -207,7 +200,7 @@ export const EngineStage = Mount.makeStream(
 
         const apply = (args: Args) => {
           const previous = state.args;
-          const size = canvasSize(args.quality, args.aspect);
+          const size = canvasSize(args.quality, args.plan.aspect);
 
           const next = JSON.stringify([
             args.plan,
