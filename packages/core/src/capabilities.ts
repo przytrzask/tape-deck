@@ -1,12 +1,15 @@
 import { listMusic, listOverlays } from "./handlers/assets.js";
 import {
   addClip,
+  addTitle,
   applyPreset,
   createProject,
   getProject,
   moveClip,
+  moveTitle,
   redo,
   removeClip,
+  removeTitle,
   setClipLook,
   setEffectParam,
   setLook,
@@ -18,6 +21,7 @@ import {
   toggleEffect,
   trimClip,
   undo,
+  updateTitle,
 } from "./handlers/edits.js";
 import {
   cancelJob,
@@ -61,6 +65,10 @@ export const capabilities = [
   setTransition,
   setMusic,
   setSettings,
+  addTitle,
+  updateTitle,
+  moveTitle,
+  removeTitle,
   undo,
   redo,
   listOverlays,

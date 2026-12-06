@@ -37,9 +37,7 @@
 </style>
 <p>
   Rendered by ANGLE (Apple, ANGLE Metal Renderer: Apple M6, Unspecified
-  Version). Each row: the goldens at frames 0, 45, 90, then the POC engine at
-  frame 45 on the same fixture (CHROMA GHOST trails in the POC come from its own
-  feedback loop).
+  Version). Each row: the goldens at frames 0, 45, 90.
 </p>
 <table>
   <thead>
@@ -48,7 +46,6 @@
       <th>FRAME 0</th>
       <th>FRAME 45</th>
       <th>FRAME 90</th>
-      <th>POC</th>
     </tr>
   </thead>
   <tr>
@@ -56,77 +53,66 @@
     <td><img src="effect-vhs-tape-f000.png" /></td>
     <td><img src="effect-vhs-tape-f045.png" /></td>
     <td><img src="effect-vhs-tape-f090.png" /></td>
-    <td><img src="effect-vhs-tape-f045.png" /></td>
   </tr>
   <tr>
     <th>002 TRACKING ERROR<small>golden from the new engine</small></th>
     <td><img src="effect-tracking-f000.png" /></td>
     <td><img src="effect-tracking-f045.png" /></td>
     <td><img src="effect-tracking-f090.png" /></td>
-    <td><img src="poc/effect-tracking-f045.png" /></td>
   </tr>
   <tr>
     <th>003 LINE JITTER<small>golden from the new engine</small></th>
     <td><img src="effect-line-jitter-f000.png" /></td>
     <td><img src="effect-line-jitter-f045.png" /></td>
     <td><img src="effect-line-jitter-f090.png" /></td>
-    <td><img src="poc/effect-line-jitter-f045.png" /></td>
   </tr>
   <tr>
     <th>004 HEAD SWITCHING<small>golden from the new engine</small></th>
     <td><img src="effect-head-switch-f000.png" /></td>
     <td><img src="effect-head-switch-f045.png" /></td>
     <td><img src="effect-head-switch-f090.png" /></td>
-    <td><img src="poc/effect-head-switch-f045.png" /></td>
   </tr>
   <tr>
     <th>005 CHROMA GHOST<small>golden from the new engine</small></th>
     <td><img src="effect-ghost-f000.png" /></td>
     <td><img src="effect-ghost-f045.png" /></td>
     <td><img src="effect-ghost-f090.png" /></td>
-    <td><img src="poc/effect-ghost-f045.png" /></td>
   </tr>
   <tr>
     <th>006 SCAN PROCESSOR<small>golden from the POC engine</small></th>
     <td><img src="effect-scan-processor-f000.png" /></td>
     <td><img src="effect-scan-processor-f045.png" /></td>
     <td><img src="effect-scan-processor-f090.png" /></td>
-    <td><img src="effect-scan-processor-f045.png" /></td>
   </tr>
   <tr>
     <th>007 ORDERED DITHER<small>golden from the POC engine</small></th>
     <td><img src="effect-dither-f000.png" /></td>
     <td><img src="effect-dither-f045.png" /></td>
     <td><img src="effect-dither-f090.png" /></td>
-    <td><img src="effect-dither-f045.png" /></td>
   </tr>
   <tr>
     <th>008 CRT MONITOR<small>golden from the POC engine</small></th>
     <td><img src="effect-crt-f000.png" /></td>
     <td><img src="effect-crt-f045.png" /></td>
     <td><img src="effect-crt-f090.png" /></td>
-    <td><img src="effect-crt-f045.png" /></td>
   </tr>
   <tr>
     <th>009 CAMCORDER COLOUR<small>golden from the POC engine</small></th>
     <td><img src="effect-camcorder-f000.png" /></td>
     <td><img src="effect-camcorder-f045.png" /></td>
     <td><img src="effect-camcorder-f090.png" /></td>
-    <td><img src="effect-camcorder-f045.png" /></td>
   </tr>
   <tr>
     <th>010 DATE STAMP<small>golden from the new engine</small></th>
     <td><img src="effect-datestamp-f000.png" /></td>
     <td><img src="effect-datestamp-f045.png" /></td>
     <td><img src="effect-datestamp-f090.png" /></td>
-    <td><img src="poc/effect-datestamp-f045.png" /></td>
   </tr>
   <tr>
     <th>011 OVERLAY LAYER<small>golden from the new engine</small></th>
     <td><img src="effect-overlay-f000.png" /></td>
     <td><img src="effect-overlay-f045.png" /></td>
     <td><img src="effect-overlay-f090.png" /></td>
-    <td><img src="poc/effect-overlay-f045.png" /></td>
   </tr>
   <tr>
     <th>
@@ -137,7 +123,6 @@
     <td><img src="overlay-alpha-f000.png" /></td>
     <td><img src="overlay-alpha-f045.png" /></td>
     <td><img src="overlay-alpha-f090.png" /></td>
-    <td><img src="poc/overlay-alpha-f045.png" /></td>
   </tr>
   <tr>
     <th>
@@ -148,7 +133,6 @@
     <td><img src="overlay-key-off-f000.png" /></td>
     <td><img src="overlay-key-off-f045.png" /></td>
     <td><img src="overlay-key-off-f090.png" /></td>
-    <td><img src="poc/overlay-key-off-f045.png" /></td>
   </tr>
   <tr>
     <th>
@@ -159,63 +143,54 @@
     <td><img src="overlay-key-green-f000.png" /></td>
     <td><img src="overlay-key-green-f045.png" /></td>
     <td><img src="overlay-key-green-f090.png" /></td>
-    <td><img src="poc/overlay-key-green-f045.png" /></td>
   </tr>
   <tr>
     <th>OVERLAY LAYER · LIGHTEN<small>golden from the new engine</small></th>
     <td><img src="overlay-lighten-f000.png" /></td>
     <td><img src="overlay-lighten-f045.png" /></td>
     <td><img src="overlay-lighten-f090.png" /></td>
-    <td><img src="poc/overlay-lighten-f045.png" /></td>
   </tr>
   <tr>
     <th>CAMCORDER '94<small>golden from the new engine</small></th>
     <td><img src="preset-camcorder-94-f000.png" /></td>
     <td><img src="preset-camcorder-94-f045.png" /></td>
     <td><img src="preset-camcorder-94-f090.png" /></td>
-    <td><img src="poc/preset-camcorder-94-f045.png" /></td>
   </tr>
   <tr>
     <th>WORN RENTAL TAPE<small>golden from the new engine</small></th>
     <td><img src="preset-worn-rental-tape-f000.png" /></td>
     <td><img src="preset-worn-rental-tape-f045.png" /></td>
     <td><img src="preset-worn-rental-tape-f090.png" /></td>
-    <td><img src="poc/preset-worn-rental-tape-f045.png" /></td>
   </tr>
   <tr>
     <th>PLAY ▶ SCREEN<small>golden from the new engine</small></th>
     <td><img src="preset-play-screen-f000.png" /></td>
     <td><img src="preset-play-screen-f045.png" /></td>
     <td><img src="preset-play-screen-f090.png" /></td>
-    <td><img src="poc/preset-play-screen-f045.png" /></td>
   </tr>
   <tr>
     <th>8MM HOME MOVIE<small>golden from the new engine</small></th>
     <td><img src="preset-8mm-home-movie-f000.png" /></td>
     <td><img src="preset-8mm-home-movie-f045.png" /></td>
     <td><img src="preset-8mm-home-movie-f090.png" /></td>
-    <td><img src="poc/preset-8mm-home-movie-f045.png" /></td>
   </tr>
   <tr>
     <th>SCAN PROCESSOR<small>golden from the new engine</small></th>
     <td><img src="preset-scan-processor-f000.png" /></td>
     <td><img src="preset-scan-processor-f045.png" /></td>
     <td><img src="preset-scan-processor-f090.png" /></td>
-    <td><img src="poc/preset-scan-processor-f045.png" /></td>
   </tr>
   <tr>
     <th>OVERDRIVE CHAIN<small>golden from the new engine</small></th>
     <td><img src="preset-overdrive-chain-f000.png" /></td>
     <td><img src="preset-overdrive-chain-f045.png" /></td>
     <td><img src="preset-overdrive-chain-f090.png" /></td>
-    <td><img src="poc/preset-overdrive-chain-f045.png" /></td>
   </tr>
   <tr>
     <th>FRAME GRABBER<small>golden from the new engine</small></th>
     <td><img src="preset-frame-grabber-f000.png" /></td>
     <td><img src="preset-frame-grabber-f045.png" /></td>
     <td><img src="preset-frame-grabber-f090.png" /></td>
-    <td><img src="poc/preset-frame-grabber-f045.png" /></td>
   </tr>
 </table>
 <p>
@@ -255,5 +230,61 @@
     <td><img src="transition-tracking-glitch-looks-p025.png" /></td>
     <td><img src="transition-tracking-glitch-looks-p050.png" /></td>
     <td><img src="transition-tracking-glitch-looks-p075.png" /></td>
+  </tr>
+</table>
+<p>
+  Titles: "LAAX 2026 / SNOW DAYS" from 0.5 s, 1 s in, 0.6 s out. Columns: 30 %
+  and 70 % of the way in, then holding.
+</p>
+<table>
+  <thead>
+    <tr>
+      <th>TITLE</th>
+      <th>IN 30 %</th>
+      <th>IN 70 %</th>
+      <th>HOLD</th>
+    </tr>
+  </thead>
+  <tr>
+    <th>TITLE TYPEWRITER · OVER</th>
+    <td><img src="title-typewriter-p030.png" /></td>
+    <td><img src="title-typewriter-p070.png" /></td>
+    <td><img src="title-typewriter-p100.png" /></td>
+  </tr>
+  <tr>
+    <th>TITLE LETTER · OVER</th>
+    <td><img src="title-letter-p030.png" /></td>
+    <td><img src="title-letter-p070.png" /></td>
+    <td><img src="title-letter-p100.png" /></td>
+  </tr>
+  <tr>
+    <th>TITLE WORD · OVER</th>
+    <td><img src="title-word-p030.png" /></td>
+    <td><img src="title-word-p070.png" /></td>
+    <td><img src="title-word-p100.png" /></td>
+  </tr>
+  <tr>
+    <th>TITLE LINE · OVER</th>
+    <td><img src="title-line-p030.png" /></td>
+    <td><img src="title-line-p070.png" /></td>
+    <td><img src="title-line-p100.png" /></td>
+  </tr>
+  <tr>
+    <th>TITLE FLICKER · OVER</th>
+    <td><img src="title-flicker-p030.png" /></td>
+    <td><img src="title-flicker-p070.png" /></td>
+    <td><img src="title-flicker-p100.png" /></td>
+  </tr>
+  <tr>
+    <th>TITLE UNDER · VHS TAPE + CAMCORDER work on the text</th>
+    <td><img src="title-under-tape-p030.png" /></td>
+    <td><img src="title-under-tape-p070.png" /></td>
+    <td><img src="title-under-tape-p100.png" /></td>
+  </tr>
+  <tr>
+    <th>TITLE OVER · clean on top of VHS TAPE + CAMCORDER</th>
+    <td><img src="title-over-tape-p030.png" /></td>
+    <td><img src="title-over-tape-p070.png" /></td>
+    <td><img src="title-over-tape-p100.png" /></td>
   </tr>
 </table>

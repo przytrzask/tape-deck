@@ -40,6 +40,7 @@ export const planProject = (
       fps: project.settings.fps,
       framing: project.settings.framing,
       look: project.look,
+      titles: project.titles,
     },
     (source) => wallStart(byClip.get(source))
   );

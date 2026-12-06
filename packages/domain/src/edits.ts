@@ -61,6 +61,7 @@ export const createProject = (input: {
   revision: Revision.make(0),
   schemaVersion: 1,
   settings: input.settings ?? DEFAULT_SETTINGS,
+  titles: [],
 });
 
 export const looksOf = (project: ProjectValue): readonly LookValue[] => [

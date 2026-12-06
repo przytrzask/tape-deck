@@ -12,6 +12,7 @@ import type {
   FilmPlan,
   FramingValue,
   Segment,
+  TitleLayerValue,
 } from "@tape-deck/domain";
 import { Option } from "effect";
 
@@ -21,6 +22,8 @@ import { EngineFailed } from "./errors.js";
 import type { FrameSource } from "./frames.js";
 import { ghostDepth, ghostWindowStart } from "./history.js";
 import { drawStamp } from "./stamp.js";
+import { TitleArtist } from "./titles/draw.js";
+import { TITLE_PASS } from "./titles/title-pass.js";
 import { transitionPass } from "./transitions/index.js";
 
 export interface Engine {
@@ -43,6 +46,7 @@ interface Program {
 }
 
 interface Moment {
+  readonly filmUs: number;
   readonly segment: Segment;
   readonly sourceUs: number;
   readonly tUs: number;
@@ -144,12 +148,15 @@ class GlEngine implements Engine {
   readonly #programs = new Map<string, Program>();
   readonly #sourceTexture: WebGLTexture;
   readonly #stamps = new Map<number, OffscreenCanvas>();
+  readonly #titleArtist = new TitleArtist();
+  readonly #titleTexture: WebGLTexture;
   readonly #vao: WebGLVertexArrayObject;
   #partner: readonly [Target, Target] | undefined;
   #ping: readonly [Target, Target] | undefined;
   #plan: FilmPlan | undefined;
   #planVersion = 0;
   #scratch: readonly [Target, Target] | undefined;
+  #titleDrawn = "";
 
   constructor(canvas: EngineCanvas) {
     this.#canvas = canvas;
@@ -169,6 +176,7 @@ class GlEngine implements Engine {
     this.#blank = this.#texture(2, 2);
     this.#sourceTexture = this.#texture(2, 2);
     this.#historyTexture = this.#texture(2, 2);
+    this.#titleTexture = this.#texture(2, 2);
   }
 
   setPlan(plan: FilmPlan) {
@@ -237,19 +245,29 @@ class GlEngine implements Engine {
     }
 
     const moment: Moment = {
+      filmUs: tUs,
       segment: active.segment,
       sourceUs: active.sourceUs,
       tUs,
     };
 
-    const output = this.#renderSegment(active, frames, ping, true);
+    const output = this.#renderSegment(active, frames, ping, true, tUs);
     const transition = transitionAt(plan, tUs);
 
     const pass =
       transition === undefined ? undefined : transitionPass(transition.kind);
 
+    const over = this.#titles("OVER", tUs);
+
     if (pass === undefined || transition === undefined) {
-      this.#pass(this.#program(COPY), output, undefined, {}, moment);
+      this.#pass(
+        this.#program(over === undefined ? COPY : TITLE_PASS),
+        output,
+        undefined,
+        {},
+        moment,
+        over === undefined ? {} : { aux: over }
+      );
 
       return;
     }
@@ -258,7 +276,13 @@ class GlEngine implements Engine {
     let to = output;
 
     if (pass.both && other !== undefined && this.#partner !== undefined) {
-      const held = this.#renderSegment(other, frames, this.#partner, false);
+      const held = this.#renderSegment(
+        other,
+        frames,
+        this.#partner,
+        false,
+        tUs
+      );
 
       if (other.segment === transition.from) {
         from = held;
@@ -267,10 +291,12 @@ class GlEngine implements Engine {
       }
     }
 
+    const mixed = over === undefined ? undefined : this.#scratch?.[0];
+
     this.#pass(
       this.#program(pass),
       from,
-      undefined,
+      mixed,
       {
         u_cut:
           transition.beforeUs /
@@ -280,15 +306,59 @@ class GlEngine implements Engine {
       moment,
       { aux: to }
     );
+
+    if (mixed !== undefined && over !== undefined) {
+      this.#pass(
+        this.#program(TITLE_PASS),
+        mixed.texture,
+        undefined,
+        {},
+        moment,
+        { aux: this.#titles("OVER", tUs) ?? over }
+      );
+    }
+  }
+
+  #titles(layer: TitleLayerValue, filmUs: number) {
+    const plan = this.#plan;
+
+    const key = JSON.stringify([
+      this.#planVersion,
+      layer,
+      filmUs,
+      this.#canvas.width,
+      this.#canvas.height,
+    ]);
+
+    if (key === this.#titleDrawn) {
+      return this.#titleTexture;
+    }
+
+    const drawn =
+      plan !== undefined &&
+      plan.titles.length > 0 &&
+      filmUs < plan.durationUs &&
+      this.#titleArtist.draw(plan.titles, layer, filmUs, {
+        height: this.#canvas.height,
+        width: this.#canvas.width,
+      });
+
+    this.#titleDrawn = drawn ? key : "";
+
+    return drawn
+      ? this.#upload(this.#titleTexture, this.#titleArtist.canvas)
+      : undefined;
   }
 
   #renderSegment(
     active: ActiveSegment,
     frames: FrameSource,
     targets: readonly [Target, Target],
-    foldGhosts: boolean
+    foldGhosts: boolean,
+    filmUs: number
   ) {
     const moment: Moment = {
+      filmUs,
       segment: active.segment,
       sourceUs: active.sourceUs,
       tUs: active.atUs,
@@ -330,6 +400,7 @@ class GlEngine implements Engine {
     gl.deleteTexture(this.#blank);
     gl.deleteTexture(this.#sourceTexture);
     gl.deleteTexture(this.#historyTexture);
+    gl.deleteTexture(this.#titleTexture);
     gl.deleteBuffer(this.#buffer);
     gl.deleteVertexArray(this.#vao);
   }
@@ -356,6 +427,15 @@ class GlEngine implements Engine {
       moment
     );
     let current = targets[0].texture;
+    const under = this.#titles("UNDER", moment.filmUs);
+
+    if (under !== undefined) {
+      this.#pass(this.#program(TITLE_PASS), current, targets[1], {}, moment, {
+        aux: under,
+      });
+      current = targets[1].texture;
+      at = 1;
+    }
 
     const advance = () => {
       at = at === 0 ? 1 : 0;
@@ -464,6 +544,7 @@ class GlEngine implements Engine {
 
       if (tUs >= moment.segment.startUs) {
         const at: Moment = {
+          filmUs: tUs,
           segment: moment.segment,
           sourceUs: moment.sourceUs - (moment.tUs - tUs),
           tUs,

@@ -1,6 +1,6 @@
 import { ASPECT_RATIO, FilmPlanSchema, segmentsAt } from "@tape-deck/domain";
 import type { AspectValue, FilmPlan } from "@tape-deck/domain";
-import { createEngine } from "@tape-deck/engine";
+import { createEngine, loadTitleFonts } from "@tape-deck/engine";
 import type { Engine } from "@tape-deck/engine";
 import {
   Duration,
@@ -178,6 +178,14 @@ export const EngineStage = Mount.makeStream(
       };
 
       return Effect.gen(function* engineStage() {
+        yield* Effect.tryPromise(() => loadTitleFonts(document.fonts)).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              `The title fonts did not load, so titles use a fallback font: ${error.message}`
+            )
+          )
+        );
+
         const state = startPlayback(initial);
 
         const frames = yield* Effect.acquireRelease(

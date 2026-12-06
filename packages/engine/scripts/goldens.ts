@@ -5,6 +5,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Harness } from "../test/support/harness.ts";
 import { encodePng } from "../test/support/png.ts";
 import {
+  TITLE_CASES,
+  TITLE_PROGRESS,
+  titleFile,
+  titleTimeUs,
+} from "../test/support/title-cases.ts";
+import {
   TRANSITION_CASES,
   TRANSITION_PROGRESS,
   transitionFile,
@@ -73,6 +79,16 @@ ${TRANSITION_CASES.map(
     `<tr><th>${transition.label}</th>${TRANSITION_PROGRESS.map(
       (progress) =>
         `<td><img src="${transitionFile(transition.id, progress)}"></td>`
+    ).join("")}</tr>`
+).join("\n")}
+</table>
+<p>Titles: "LAAX 2026 / SNOW DAYS" from 0.5 s, 1 s in, 0.6 s out. Columns: 30 % and 70 % of the way in, then holding.</p>
+<table>
+<thead><tr><th>TITLE</th>${TITLE_PROGRESS.map((progress) => `<th>${progress >= 1 ? "HOLD" : `IN ${progress * 100} %`}</th>`).join("")}</tr></thead>
+${TITLE_CASES.map(
+  (title) =>
+    `<tr><th>${title.label}</th>${TITLE_PROGRESS.map(
+      (progress) => `<td><img src="${titleFile(title.id, progress)}"></td>`
     ).join("")}</tr>`
 ).join("\n")}
 </table>
@@ -145,6 +161,25 @@ const program = Effect.gen(function* writeGoldens() {
     }
 
     yield* Effect.log(`Wrote ${transition.id}`);
+  }
+
+  for (const title of TITLE_CASES) {
+    const shots = yield* harness.renderTitle({
+      font: title.font,
+      layer: title.layer,
+      steps: title.steps,
+      style: title.style,
+      times: TITLE_PROGRESS.map(titleTimeUs),
+    });
+
+    for (const [index, shot] of shots.entries()) {
+      yield* fs.writeFile(
+        path.join(outDir, titleFile(title.id, TITLE_PROGRESS[index] ?? 0)),
+        encodePng(shot)
+      );
+    }
+
+    yield* Effect.log(`Wrote ${title.id}`);
   }
 
   const sheetFile = path.join(outDir, "index.html");

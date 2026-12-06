@@ -19,20 +19,14 @@ import type {
   EditorMessageValue,
   EditorModelValue,
 } from "./editor-state.js";
-import { timecode } from "./stage-panel.js";
+import { clipTime, timecode } from "./stage-panel.js";
 import { clipStarts, ownLookEdit } from "./timeline-model.js";
+import { titlesLane } from "./titles-lane.js";
 
 type H = Html.H<EditorMessageValue>;
 
 export const clipName = (clip: TimelineClipValue) =>
   clip.source.file.replace(/\.[^.]+$/u, "");
-
-export const clipTime = (us: number) => {
-  const tenths = Math.max(0, Math.floor(us / 100_000));
-  const seconds = Math.floor(tenths / 10);
-
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${tenths % 10}`;
-};
 
 const percent = (us: number, spanUs: number) => `${(us / spanUs) * 100}%`;
 
@@ -380,6 +374,13 @@ const toolbar = (
       .disabled(project.clips.length === 0)
       .on("click", EditorMessage.PressedTrim({ side: "out" }))
       .children("TRIM END ]"),
+    h.button
+      .attr("type", "button")
+      .attr("aria-keyshortcuts", "T")
+      .attr("title", "Add a 3 s title at the playhead · T")
+      .disabled(project.clips.length === 0)
+      .on("click", EditorMessage.PressedAddTitle())
+      .children("+ TITLE · T"),
     selected !== undefined &&
       h.button
         .attr("type", "button")
@@ -404,7 +405,9 @@ const toolbar = (
     model.notice === null
       ? h.span
           .class("hint grow")
-          .children("DRAG CLIP EDGES TO TRIM · DRAG CLIPS TO REORDER")
+          .children(
+            "DRAG CLIP EDGES TO TRIM · DRAG CLIPS TO REORDER · DRAG TITLES TO MOVE"
+          )
       : h.span
           .class("hint grow notice")
           .attr("role", "status")
@@ -514,6 +517,7 @@ export const timeline = (
               )
         )
       ),
+      titlesLane(h, model, project, { filmUs: durationUs, spanUs }),
       musicLane(h, project, music, durationUs)
     );
 };

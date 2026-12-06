@@ -5,14 +5,20 @@ import {
   Renderer,
   TapeDeckConfig,
   addClip,
+  addTitle,
   applyPreset,
   createProject,
   getStill,
+  removeTitle,
   saveVersion,
   setSettings,
 } from "@tape-deck/core";
-import { Micros, ProjectId, clipIdOf } from "@tape-deck/domain";
-import { FIXTURE_TRIP, FixtureFootage } from "@tape-deck/media/testing";
+import { Micros, ProjectId, TitleId, clipIdOf } from "@tape-deck/domain";
+import {
+  FIXTURE_TRIP,
+  FixtureFootage,
+  regionWhiteShare,
+} from "@tape-deck/media/testing";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { Base64 } from "effect/encoding";
 
@@ -168,5 +174,55 @@ describe.skipIf(!GPU_TESTS)("@gpu getStill", () => {
       expect(failure._tag).toBe("RenderFailed");
       expect(failure.message).toMatch(/Fix: add clips/u);
     }).pipe(Effect.scoped, Effect.provide(host))
+  );
+
+  it.effect(
+    "draw a title into the still only inside its time, white over the picture",
+    () =>
+      Effect.gen(function* drawsTitle() {
+        yield* film;
+        yield* addTitle.handler({
+          endUs: Micros.make(750_000),
+          font: "SANS",
+          inUs: Micros.make(0),
+          layer: "OVER",
+          outUs: Micros.make(0),
+          projectId,
+          size: "L",
+          startUs: Micros.make(250_000),
+          style: "WORD",
+          text: "HHHH HHHH",
+        });
+
+        const band = { frame: 0, height: 40, width: 320, x: 160, y: 160 };
+
+        const whiteAt = (tUs: number) =>
+          getStill
+            .handler({ projectId, tUs: Micros.make(tUs), width: 640 })
+            .pipe(
+              Effect.flatMap((still) => regionWhiteShare(still.file, band, 235))
+            );
+
+        const titled = {
+          after: yield* whiteAt(850_000),
+          before: yield* whiteAt(100_000),
+          during: yield* whiteAt(500_000),
+        };
+
+        yield* removeTitle.handler({
+          projectId,
+          titleId: TitleId.make("title-1"),
+        });
+
+        const plain = {
+          after: yield* whiteAt(850_000),
+          before: yield* whiteAt(100_000),
+          during: yield* whiteAt(500_000),
+        };
+
+        expect(titled.during - plain.during).toBeGreaterThan(0.15);
+        expect(titled.before).toBeCloseTo(plain.before, 3);
+        expect(titled.after).toBeCloseTo(plain.after, 3);
+      }).pipe(Effect.scoped, Effect.provide(host))
   );
 });

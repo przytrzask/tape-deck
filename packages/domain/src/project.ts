@@ -1,10 +1,11 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { MusicPreview, OverlayPreview } from "./assets.js";
 import { ClipId, PreviewState, TripId, clipIdOf } from "./footage.js";
 import { AssetId, Micros, ProjectId, Revision } from "./ids.js";
 import { Look } from "./look.js";
 import { Aspect, Framing, Transition } from "./plan.js";
+import { Title } from "./titles.js";
 
 export { Transition } from "./plan.js";
 
@@ -99,9 +100,15 @@ export const Project = Schema.Struct({
   revision: Revision,
   schemaVersion: Schema.Literal(1),
   settings: Settings,
+  titles: Schema.Array(Title)
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
+    .annotate({
+      description:
+        "The film's titles on the TITLES lane, in the order they were added (later ones are drawn on top). Each sits in film time, independent of the clips",
+    }),
 }).annotate({
   description:
-    "A film: clips in order on one video lane, the film's look, settings and sound. `revision` goes up by one with every saved edit",
+    "A film: clips in order on one video lane, titles on the TITLES lane, the film's look, settings and sound. `revision` goes up by one with every saved edit",
 });
 
 export type ProjectValue = typeof Project.Type;

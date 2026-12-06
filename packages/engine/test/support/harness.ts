@@ -24,6 +24,17 @@ export interface TransitionSpec {
   readonly transition: string;
 }
 
+export interface TitleSpec {
+  readonly font: string;
+  readonly layer: string;
+  readonly position?: string | undefined;
+  readonly size?: string | undefined;
+  readonly steps: readonly LookStepSpec[];
+  readonly style: string;
+  readonly text?: string | undefined;
+  readonly times: readonly number[];
+}
+
 export const CaseList = Schema.Array(
   Schema.Struct({
     id: Schema.String,
@@ -73,7 +84,10 @@ const bundle = (entry: string, alias: Readonly<Record<string, string>>) =>
           write: false,
         },
         configFile: false,
-        define: { "process.env.NODE_ENV": JSON.stringify("production") },
+        define: {
+          "import.meta.url": JSON.stringify(HARNESS_URL),
+          "process.env.NODE_ENV": JSON.stringify("production"),
+        },
         logLevel: "silent",
         resolve: {
           alias: [
@@ -140,6 +154,9 @@ export class Harness extends Context.Service<
     ) => Effect.Effect<readonly Rgba[], HarnessFailed | Schema.SchemaError>;
     readonly renderPoc: (
       spec: RenderSpec
+    ) => Effect.Effect<readonly Rgba[], HarnessFailed | Schema.SchemaError>;
+    readonly renderTitle: (
+      spec: TitleSpec
     ) => Effect.Effect<readonly Rgba[], HarnessFailed | Schema.SchemaError>;
     readonly renderTransition: (
       spec: TransitionSpec
@@ -233,6 +250,14 @@ export class Harness extends Context.Service<
           ),
           render: (spec) => shots("tapeDeckEngine", spec),
           renderPoc: (spec) => shots("tapeDeckPoc", spec),
+          renderTitle: (spec) =>
+            evaluate(
+              page,
+              `tapeDeckEngine.renderTitle(${JSON.stringify(spec)})`
+            ).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(Shots)),
+              Effect.map((all) => all.map(toRgba))
+            ),
           renderTransition: (spec) =>
             evaluate(
               page,

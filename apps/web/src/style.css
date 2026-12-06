@@ -29,7 +29,8 @@ body {
 
 button,
 select,
-input {
+input,
+textarea {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -1008,6 +1009,59 @@ button.on {
 .cut-menu button[aria-checked="true"] {
   color: var(--hi);
   background: #333;
+}
+
+.lane.titles {
+  height: 34px;
+  margin-top: 6px;
+}
+
+.tl-title {
+  top: 3px;
+  bottom: 3px;
+  background: repeating-linear-gradient(135deg, #4a3c18 0 3px, #2c2410 3px 6px);
+  border-color: #6b5a26;
+}
+
+.tl-title.past {
+  opacity: 0.45;
+}
+
+.tl-title .body {
+  background: none;
+}
+
+.tl-title .name {
+  top: 2px;
+  bottom: auto;
+  font-weight: bold;
+}
+
+.tl-title .time {
+  bottom: 1px;
+  color: #c9b88a;
+}
+
+.lane.titles .empty {
+  color: var(--dim);
+}
+
+.param .title-text {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 4px 6px;
+  resize: vertical;
+  background: #0d0d0d;
+  border: 1px solid #333;
+  border-radius: 3px;
+  color: var(--hi);
+  letter-spacing: 0.06em;
+}
+
+.param .title-text:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .lane.music {

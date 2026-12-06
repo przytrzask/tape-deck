@@ -25,6 +25,7 @@ export {
   makeToneFile,
   regionAlpha,
   regionColor,
+  regionWhiteShare,
   soundLevels,
 } from "./testing/inspect-mp4.js";
 

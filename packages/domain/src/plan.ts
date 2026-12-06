@@ -3,6 +3,8 @@ import { Option, Schema } from "effect";
 import { DEFAULT_STAMP_WALL_US } from "./datestamp.js";
 import { Look } from "./look.js";
 import type { LookValue } from "./look.js";
+import { Title } from "./titles.js";
+import type { TitleValue } from "./titles.js";
 
 export const Framing = Schema.Literals(["fill", "fit"]).annotate({
   description:
@@ -85,9 +87,10 @@ export const FilmPlanSchema = Schema.Struct({
   fps: Schema.Finite,
   framing: Framing,
   segments: Schema.Array(SegmentSchema),
+  titles: Schema.Array(Title),
 }).annotate({
   description:
-    "The film as the engine plays it: segments in film time, each with its look",
+    "The film as the engine plays it: segments in film time, each with its look, and the titles over them",
 });
 
 export interface PlanClip {
@@ -106,6 +109,7 @@ export interface PlanInput {
   readonly fps: number;
   readonly framing: FramingValue;
   readonly look: LookValue;
+  readonly titles?: readonly TitleValue[];
 }
 
 export interface ClipMedia {
@@ -130,6 +134,7 @@ export interface FilmPlan {
   readonly fps: number;
   readonly framing: FramingValue;
   readonly segments: readonly Segment[];
+  readonly titles: readonly TitleValue[];
 }
 
 export interface ActiveSegment {
@@ -253,6 +258,7 @@ export const planFilm = (
     fps: input.fps,
     framing: input.framing,
     segments,
+    titles: input.titles ?? [],
   };
 };
 

@@ -9,12 +9,22 @@ import {
   PresetName,
   Resolution,
   TimelineClipId,
+  TitleAnimationUs,
+  TitleFont,
+  TitleId,
+  TitleLayer,
+  TitlePosition,
+  TitleSize,
+  TitleStyle,
   Transition,
   VersionId,
   addClip,
+  addTitle,
   applyPreset,
   moveClip,
+  moveTitle,
   removeClip,
+  removeTitle,
   setClipLook,
   setEffectParam,
   setLook,
@@ -25,6 +35,7 @@ import {
   splitClip,
   toggleEffect,
   trimClip,
+  updateTitle,
 } from "@tape-deck/domain";
 import type { ProjectValue } from "@tape-deck/domain";
 import { Match, Option, Result, Schema } from "effect";
@@ -34,20 +45,42 @@ const SourceFields = {
   fps: Schema.Finite,
 };
 
+const TitleLookFields = {
+  font: Schema.optionalKey(TitleFont),
+  inUs: Schema.optionalKey(TitleAnimationUs),
+  layer: Schema.optionalKey(TitleLayer),
+  outUs: Schema.optionalKey(TitleAnimationUs),
+  position: Schema.optionalKey(TitlePosition),
+  size: Schema.optionalKey(TitleSize),
+  style: Schema.optionalKey(TitleStyle),
+};
+
 export const Edits = {
   AddClip: Schema.TaggedStruct("AddClip", {
     clipId: ClipId,
     durationUs: Schema.Int,
+  }),
+  AddTitle: Schema.TaggedStruct("AddTitle", {
+    ...TitleLookFields,
+    endUs: Schema.Int,
+    startUs: Schema.Int,
+    text: Schema.String,
   }),
   ApplyPreset: Schema.TaggedStruct("ApplyPreset", { preset: PresetName }),
   MoveClip: Schema.TaggedStruct("MoveClip", {
     timelineClipId: TimelineClipId,
     toIndex: Schema.Int,
   }),
+  MoveTitle: Schema.TaggedStruct("MoveTitle", {
+    endUs: Schema.Int,
+    startUs: Schema.Int,
+    titleId: TitleId,
+  }),
   Redo: Schema.TaggedStruct("Redo", {}),
   RemoveClip: Schema.TaggedStruct("RemoveClip", {
     timelineClipId: TimelineClipId,
   }),
+  RemoveTitle: Schema.TaggedStruct("RemoveTitle", { titleId: TitleId }),
   RestoreVersion: Schema.TaggedStruct("RestoreVersion", {
     versionId: VersionId,
   }),
@@ -95,14 +128,22 @@ export const Edits = {
     timelineClipId: TimelineClipId,
   }),
   Undo: Schema.TaggedStruct("Undo", {}),
+  UpdateTitle: Schema.TaggedStruct("UpdateTitle", {
+    ...TitleLookFields,
+    text: Schema.optionalKey(Schema.String),
+    titleId: TitleId,
+  }),
 };
 
 export const Edit = Schema.Union([
   Edits.AddClip,
+  Edits.AddTitle,
   Edits.ApplyPreset,
   Edits.MoveClip,
+  Edits.MoveTitle,
   Edits.Redo,
   Edits.RemoveClip,
+  Edits.RemoveTitle,
   Edits.RestoreVersion,
   Edits.SetClipLook,
   Edits.SetEffectParam,
@@ -115,6 +156,7 @@ export const Edit = Schema.Union([
   Edits.ToggleEffect,
   Edits.TrimClip,
   Edits.Undo,
+  Edits.UpdateTitle,
 ]);
 
 export type EditValue = typeof Edit.Type;
@@ -127,13 +169,16 @@ export const tryEdit = (
     Match.tagsExhaustive({
       AddClip: ({ clipId, durationUs }) =>
         addClip(project, { clipId, durationUs }),
+      AddTitle: ({ _tag, ...input }) => addTitle(project, input),
       ApplyPreset: ({ preset }) =>
         Result.succeed(applyPreset(project, { preset })),
       MoveClip: ({ timelineClipId, toIndex }) =>
         moveClip(project, { timelineClipId, toIndex }),
+      MoveTitle: ({ _tag, ...input }) => moveTitle(project, input),
       Redo: () => Result.succeed(project),
       RemoveClip: ({ timelineClipId }) =>
         removeClip(project, { timelineClipId }),
+      RemoveTitle: ({ titleId }) => removeTitle(project, { titleId }),
       RestoreVersion: () => Result.succeed(project),
       SetClipLook: ({ look, timelineClipId }) =>
         setClipLook(project, { look: Option.fromNullOr(look), timelineClipId }),
@@ -172,6 +217,7 @@ export const tryEdit = (
           timelineClipId,
         }),
       Undo: () => Result.succeed(project),
+      UpdateTitle: ({ _tag, ...input }) => updateTitle(project, input),
     })
   );
 

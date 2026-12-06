@@ -1,12 +1,21 @@
-import { frameTimeUs, lookFromSteps, planFilm } from "@tape-deck/domain";
-import type { LookStep, TransitionValue } from "@tape-deck/domain";
+import {
+  Micros,
+  TitleId,
+  frameTimeUs,
+  lookFromSteps,
+  planFilm,
+} from "@tape-deck/domain";
+import type { LookStep, TitleValue, TransitionValue } from "@tape-deck/domain";
 import { Option } from "effect";
 
 import { createEngine } from "../../src/engine.ts";
 import { createTestFrames } from "../../src/frames.ts";
+import { loadTitleFonts } from "../../src/titles/fonts.ts";
 import {
   FIXTURE,
   GOLDEN_CASES,
+  TITLE_CASES,
+  TITLE_FIXTURE,
   TRANSITION_CASES,
   TRANSITION_FIXTURE,
 } from "../support/cases.ts";
@@ -17,7 +26,10 @@ export interface RenderSpec {
   readonly steps: readonly LookStep[];
 }
 
-const fixturePlan = (steps: readonly LookStep[]) =>
+const fixturePlan = (
+  steps: readonly LookStep[],
+  titles: readonly TitleValue[] = []
+) =>
   planFilm(
     {
       clips: [
@@ -33,6 +45,7 @@ const fixturePlan = (steps: readonly LookStep[]) =>
       aspect: "16:9",
       framing: "fill",
       look: lookFromSteps(steps),
+      titles,
     },
     () => ({ wallStartUs: Option.some(FIXTURE.wallStartUs) })
   );
@@ -127,11 +140,44 @@ const renderTransition = (spec: TransitionSpec) => {
   );
 };
 
+export interface TitleSpec {
+  readonly font: TitleValue["font"];
+  readonly layer: TitleValue["layer"];
+  readonly position?: TitleValue["position"];
+  readonly size?: TitleValue["size"];
+  readonly steps: readonly LookStep[];
+  readonly style: TitleValue["style"];
+  readonly text?: string;
+  readonly times: readonly number[];
+}
+
+const renderTitle = (spec: TitleSpec) => {
+  const title: TitleValue = {
+    endUs: Micros.make(TITLE_FIXTURE.endUs),
+    font: spec.font,
+    id: TitleId.make("title-1"),
+    inUs: Micros.make(TITLE_FIXTURE.inUs),
+    layer: spec.layer,
+    outUs: Micros.make(TITLE_FIXTURE.outUs),
+    position: spec.position ?? "CENTRE",
+    size: spec.size ?? "M",
+    startUs: Micros.make(TITLE_FIXTURE.startUs),
+    style: spec.style,
+    text: spec.text ?? TITLE_FIXTURE.text,
+  };
+
+  return loadTitleFonts(document.fonts).then(() =>
+    shoot(fixturePlan(spec.steps, [title]), spec.times)
+  );
+};
+
 Object.assign(globalThis, {
   tapeDeckEngine: {
     cases: () => GOLDEN_CASES,
     render,
+    renderTitle,
     renderTransition,
+    titleCases: () => TITLE_CASES,
     transitionCases: () => TRANSITION_CASES,
   },
 });

@@ -112,3 +112,13 @@ export {
 } from "./transition-cases.ts";
 
 export type { TransitionCase } from "./transition-cases.ts";
+
+export {
+  TITLE_CASES,
+  TITLE_FIXTURE,
+  TITLE_PROGRESS,
+  titleFile,
+  titleTimeUs,
+} from "./title-cases.ts";
+
+export type { TitleCase } from "./title-cases.ts";

@@ -1,6 +1,7 @@
 import {
   ProjectId,
   clipRefId,
+  filmLengthUs,
   findInstance,
   planProject,
 } from "@tape-deck/domain";
@@ -12,7 +13,7 @@ import type {
 import { Match, Option, Result, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Subscription } from "effect/ui";
-import { Html, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { Edits, applyEdit } from "../client/edit.js";
 import type { EditValue } from "../client/edit.js";
@@ -57,6 +58,12 @@ import {
   trimAtPlayhead,
 } from "./timeline-model.js";
 import { timeline } from "./timeline.js";
+import {
+  addTitleAtPlayhead,
+  titleDragEdit,
+  titleTextEdit,
+} from "./title-model.js";
+import { TitleTextField, titlePanel } from "./title-panel.js";
 import { VersionsPanel } from "./versions-panel.js";
 
 const EditorDef = Html.component({
@@ -377,6 +384,74 @@ const draggedClip = (model: EditorModelValue, x: number): EditorModelValue => {
   };
 };
 
+const titlePanelOf = EditorDef.fragment(
+  (h, model: EditorModelValue, project: ProjectValue | undefined) =>
+    project === undefined ? undefined : titlePanel(h, model, project)
+);
+
+const pressedTitle = (
+  model: EditorModelValue,
+  press: {
+    readonly part: "in" | "out" | "body";
+    readonly titleId: typeof Edits.RemoveTitle.Type.titleId;
+    readonly x: number;
+  }
+): EditorModelValue => {
+  const project = localProject(model);
+  const filmUs = project === undefined ? 0 : filmLengthUs(project);
+
+  return {
+    ...model,
+    cutMenu: null,
+    selectedTitle: press.titleId,
+    titleDrag: {
+      moved: false,
+      part: press.part,
+      startX: press.x,
+      titleId: press.titleId,
+      usPerPx:
+        model.trackWidth > 0 && filmUs > 0
+          ? filmUs / model.trackWidth
+          : FALLBACK_US_PER_PX,
+    },
+  };
+};
+
+const titleDraggedEdit = (model: EditorModelValue, x: number) => {
+  const base = savedOrPending(model);
+
+  return model.titleDrag === null || base === undefined
+    ? undefined
+    : titleDragEdit(base, model.titleDrag, x, model.playheadUs);
+};
+
+const draggedTitle = (model: EditorModelValue, x: number): EditorModelValue => {
+  if (model.titleDrag === null) {
+    return model;
+  }
+
+  const moved =
+    model.titleDrag.moved ||
+    Math.abs(x - model.titleDrag.startX) >= DRAG_SLOP_PX;
+
+  if (!moved) {
+    return model;
+  }
+
+  const edit = titleDraggedEdit(model, x);
+
+  return {
+    ...model,
+    drafts: edit === undefined ? [] : [edit],
+    titleDrag: { ...model.titleDrag, moved },
+  };
+};
+
+const focusTitleText = [
+  HtmlCommand.focus(TitleTextField, () => Component.noop),
+  HtmlCommand.select(TitleTextField, () => Component.noop),
+] as const;
+
 export const EditorNoDeps = EditorDef.make({
   init: ($) => $.set(initialEditor).run(loadCommand($.props.projectId)),
   subscriptions: ({ props }) => [
@@ -405,6 +480,7 @@ export const EditorNoDeps = EditorDef.make({
         shift: false,
       },
       { key: "s", message: EditorMessage.PressedSplit(), shift: false },
+      { key: "t", message: EditorMessage.PressedAddTitle(), shift: false },
       { key: "[", message: EditorMessage.PressedTrim({ side: "in" }) },
       { key: "]", message: EditorMessage.PressedTrim({ side: "out" }) },
       { key: "Escape", message: EditorMessage.ClosedCutMenu() },
@@ -412,6 +488,83 @@ export const EditorNoDeps = EditorDef.make({
   ],
   update: {
     CancelledDrag: ($) => $.evolve({ drafts: [], drag: null }),
+    CancelledTitleDrag: ($) => $.evolve({ drafts: [], titleDrag: null }),
+    ClickedTitle: ($, { titleId }) =>
+      $.evolve({ cutMenu: null, selectedTitle: titleId }),
+    ClickedTitleTrack: ($) =>
+      $.model.titleDrag === null
+        ? $.evolve({ cutMenu: null, selectedTitle: null, titleText: null })
+        : $.model,
+    CommittedTitleText: ($, { text, titleId }) => {
+      const base = savedOrPending($.model);
+
+      const edit =
+        base === undefined ? undefined : titleTextEdit(base, titleId, text);
+
+      if (edit === undefined) {
+        return $.evolve({ drafts: [], titleText: null });
+      }
+
+      const sent = send(
+        { ...$.model, titleText: null },
+        $.props.projectId,
+        edit
+      );
+
+      return $.set(sent.model).run(sent.run);
+    },
+    DraggedTitle: ($, { x }) => draggedTitle($.model, x),
+    PressedAddTitle: ($) => {
+      const project = localProject($.model);
+
+      if (project === undefined) {
+        return $.model;
+      }
+
+      return Result.match(addTitleAtPlayhead(project, $.model.playheadUs), {
+        onFailure: (message) => $.evolve({ notice: message }),
+        onSuccess: ({ edit, titleId }) => {
+          const sent = send($.model, $.props.projectId, edit);
+
+          return $.set({
+            ...sent.model,
+            cutMenu: null,
+            notice: null,
+            selectedTitle: titleId,
+            titleText: null,
+          }).run(sent.run, ...focusTitleText);
+        },
+      });
+    },
+    PressedTitle: ($, press) => pressedTitle($.model, press),
+    ReleasedTitle: ($, { x }) => {
+      const moved = draggedTitle($.model, x);
+
+      if (moved.titleDrag === null || !moved.titleDrag.moved) {
+        return $.evolve({ titleDrag: null });
+      }
+
+      const edit = titleDraggedEdit(moved, x);
+
+      if (edit === undefined) {
+        return $.evolve({ drafts: [], titleDrag: null });
+      }
+
+      const sent = send({ ...moved, titleDrag: null }, $.props.projectId, edit);
+
+      return $.set(sent.model).run(sent.run);
+    },
+    TypedTitle: ($, { text, titleId }) => {
+      const base = savedOrPending($.model);
+
+      const edit =
+        base === undefined ? undefined : titleTextEdit(base, titleId, text);
+
+      return $.evolve({
+        drafts: edit === undefined ? [] : [edit],
+        titleText: { text, titleId },
+      });
+    },
     ChangedQuality: ($, { quality }) => $.evolve({ quality }),
     ClickedBack: ($) => $.emit(EditorEvents.Closed()),
     ClickedChip: ($, { uid }) =>
@@ -420,7 +573,12 @@ export const EditorNoDeps = EditorDef.make({
         selected: uid,
       }),
     ClickedClip: ($, { timelineClipId }) =>
-      $.evolve({ cutMenu: null, selectedClip: timelineClipId }),
+      $.evolve({
+        cutMenu: null,
+        selectedClip: timelineClipId,
+        selectedTitle: null,
+        titleText: null,
+      }),
     ClickedCut: ($, { timelineClipId }) =>
       $.evolve({
         cutMenu: $.model.cutMenu === timelineClipId ? null : timelineClipId,
@@ -635,6 +793,7 @@ export const EditorNoDeps = EditorDef.make({
             effectDescription(h, model.hover ?? selectedEffect)
           ),
         h.aside.class("right").children(
+          titlePanelOf(h, model, project),
           FootagePanel(h, {
             onEmit: {
               Picked: ({ clipId, durationUs }) =>

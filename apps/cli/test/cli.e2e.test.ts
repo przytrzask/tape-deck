@@ -52,11 +52,14 @@ const decodeToolsList = Schema.decodeUnknownSync(
   })
 );
 
+const OUTPUT_BYTES = 16 * 1024 * 1024;
+
 const runCli = (arguments_: readonly string[]) =>
   spawnSync(process.execPath, [cliPath, ...arguments_], {
     cwd: repoRoot,
     encoding: "utf-8",
     env,
+    maxBuffer: OUTPUT_BYTES,
   });
 
 const mcpConversation = async (

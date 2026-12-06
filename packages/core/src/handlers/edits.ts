@@ -1,13 +1,16 @@
 import { implement } from "@tape-deck/capability/implement";
 import {
   addClip as addClipEdit,
+  addTitle as addTitleEdit,
   applyPreset as applyPresetEdit,
   clipRefId,
   createProject as newProject,
   filmTimeline,
   looksOf,
   moveClip as moveClipEdit,
+  moveTitle as moveTitleEdit,
   removeClip as removeClipEdit,
+  removeTitle as removeTitleEdit,
   setClipLook as setClipLookEdit,
   setEffectParam as setEffectParamEdit,
   setLook as setLookEdit,
@@ -19,6 +22,7 @@ import {
   splitClip as splitClipEdit,
   toggleEffect as toggleEffectEdit,
   trimClip as trimClipEdit,
+  updateTitle as updateTitleEdit,
 } from "@tape-deck/domain";
 import type {
   AssetId,
@@ -29,12 +33,15 @@ import type {
 } from "@tape-deck/domain";
 import {
   addClipContract,
+  addTitleContract,
   applyPresetContract,
   createProjectContract,
   getProjectContract,
   moveClipContract,
+  moveTitleContract,
   redoContract,
   removeClipContract,
+  removeTitleContract,
   setClipLookContract,
   setEffectParamContract,
   setLookContract,
@@ -46,6 +53,7 @@ import {
   toggleEffectContract,
   trimClipContract,
   undoContract,
+  updateTitleContract,
 } from "@tape-deck/domain/contracts";
 import { Effect, Option, Result } from "effect";
 
@@ -358,6 +366,28 @@ export const setMusic = implement(
 
       return yield* snapshotOf(saved);
     })
+);
+
+export const addTitle = implement(addTitleContract, ({ projectId, ...input }) =>
+  plainEdit(projectId, (project) => addTitleEdit(project, input))
+);
+
+export const updateTitle = implement(
+  updateTitleContract,
+  ({ projectId, ...input }) =>
+    plainEdit(projectId, (project) => updateTitleEdit(project, input))
+);
+
+export const moveTitle = implement(
+  moveTitleContract,
+  ({ projectId, ...input }) =>
+    plainEdit(projectId, (project) => moveTitleEdit(project, input))
+);
+
+export const removeTitle = implement(
+  removeTitleContract,
+  ({ projectId, titleId }) =>
+    plainEdit(projectId, (project) => removeTitleEdit(project, { titleId }))
 );
 
 const historyStep = (projectId: string, direction: HistoryStep) =>

@@ -445,6 +445,27 @@ export const regionColor = (file: string, region: Region) =>
     Effect.map((rgb) => [rgb[0] ?? 0, rgb[1] ?? 0, rgb[2] ?? 0] as const)
   );
 
+export const regionWhiteShare = (file: string, region: Region, level: number) =>
+  bytes("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    file,
+    "-vf",
+    `select=eq(n\\,${region.frame}),crop=${region.width}:${region.height}:${region.x}:${region.y},format=gray`,
+    "-frames:v",
+    "1",
+    "-f",
+    "rawvideo",
+    "-",
+  ]).pipe(
+    Effect.map(
+      (gray) =>
+        gray.reduce((count, value) => count + (value >= level ? 1 : 0), 0) /
+        Math.max(1, gray.length)
+    )
+  );
+
 export const regionAlpha = (file: string, region: Region) =>
   bytes("ffmpeg", [
     "-v",

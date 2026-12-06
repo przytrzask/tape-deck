@@ -10,9 +10,14 @@ import {
 import {
   FIXTURE,
   GOLDEN_CASES,
+  TITLE_CASES,
+  TITLE_FIXTURE,
+  TITLE_PROGRESS,
   TRANSITION_CASES,
   TRANSITION_PROGRESS,
   goldenFile,
+  titleFile,
+  titleTimeUs,
   transitionFile,
 } from "./support/cases.ts";
 import { GPU_TESTS } from "./support/gpu.ts";
@@ -71,6 +76,25 @@ const isScreenGreen = (pixel: readonly number[]) =>
   pixel.every(
     (value, channel) => Math.abs(value - (SCREEN_GREEN[channel] ?? 0)) <= 2
   );
+
+const whiteShare = (shot: Rgba | undefined) => {
+  if (shot === undefined) {
+    return 0;
+  }
+
+  let white = 0;
+
+  for (let at = 0; at < shot.data.length; at += 4) {
+    white +=
+      (shot.data[at] ?? 0) >= 250 &&
+      (shot.data[at + 1] ?? 0) >= 250 &&
+      (shot.data[at + 2] ?? 0) >= 240
+        ? 1
+        : 0;
+  }
+
+  return white;
+};
 
 const GREEN_SCREEN = "fixture-greenscreen";
 
@@ -363,6 +387,134 @@ describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
             })
         );
       }
+
+      for (const title of TITLE_CASES) {
+        test.effect(
+          `${title.label} matches its goldens coming in and holding`,
+          () =>
+            Effect.gen(function* matchesTitleGoldens() {
+              const harness = yield* Harness;
+              const fs = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+
+              const shots = yield* harness.renderTitle({
+                font: title.font,
+                layer: title.layer,
+                steps: title.steps,
+                style: title.style,
+                times: TITLE_PROGRESS.map(titleTimeUs),
+              });
+
+              for (const [index, progress] of TITLE_PROGRESS.entries()) {
+                const file = titleFile(title.id, progress);
+
+                const expected = decodePng(
+                  yield* fs.readFile(
+                    path.join(import.meta.dirname, "goldens", file)
+                  )
+                );
+
+                const shot = shots[index];
+
+                expect(shot, `${file} was rendered`).toBeDefined();
+
+                if (shot !== undefined) {
+                  const diff = comparePixels(shot, expected);
+
+                  expect(
+                    diff.overOneLevel,
+                    `${file}: share of pixels more than ${MAX_LEVEL_STEP} level off (worst ${diff.maxLevel})`
+                  ).toBeLessThanOrEqual(MAX_PIXELS_OVER_ONE_LEVEL);
+                }
+              }
+            })
+        );
+      }
+
+      test.effect(
+        "a title leaves every frame outside its time untouched, and changes the frames inside it",
+        () =>
+          Effect.gen(function* titleOnlyInItsTime() {
+            const harness = yield* Harness;
+
+            const times = [
+              0,
+              TITLE_FIXTURE.startUs - 1,
+              TITLE_FIXTURE.startUs + TITLE_FIXTURE.inUs + 200_000,
+              TITLE_FIXTURE.endUs,
+              2_900_000,
+            ];
+
+            const steps = [{ effectId: "vhs-tape" }];
+
+            const plain = yield* harness.renderTitle({
+              font: "CAMCORDER",
+              layer: "UNDER",
+              steps,
+              style: "LINE",
+              text: " ",
+              times,
+            });
+
+            const titled = yield* harness.renderTitle({
+              font: "CAMCORDER",
+              layer: "UNDER",
+              steps,
+              style: "LINE",
+              times,
+            });
+
+            const changed = titled.map((shot, index) => {
+              const other = plain[index];
+
+              return other === undefined
+                ? -1
+                : comparePixels(shot, other).maxLevel;
+            });
+
+            expect(changed).toEqual([0, 0, changed[2], 0, 0]);
+            expect(changed[2]).toBeGreaterThan(100);
+          })
+      );
+
+      test.effect(
+        "OVER keeps the text white on top of the look; UNDER puts it through the look",
+        () =>
+          Effect.gen(function* overStaysClean() {
+            const harness = yield* Harness;
+            const steps = [{ effectId: "camcorder" }, { effectId: "crt" }];
+
+            const times = [
+              TITLE_FIXTURE.startUs + TITLE_FIXTURE.inUs + 200_000,
+            ];
+
+            const look = (layer: string) =>
+              harness.renderTitle({
+                font: "SANS",
+                layer,
+                steps,
+                style: "WORD",
+                times,
+              });
+
+            const [plain] = yield* harness.renderTitle({
+              font: "SANS",
+              layer: "OVER",
+              steps,
+              style: "WORD",
+              text: " ",
+              times,
+            });
+
+            const [over] = yield* look("OVER");
+            const [under] = yield* look("UNDER");
+
+            expect(whiteShare(over) - whiteShare(plain)).toBeGreaterThan(200);
+            expect(whiteShare(under) - whiteShare(plain)).toBeLessThan(
+              (whiteShare(over) - whiteShare(plain)) / 2
+            );
+          })
+      );
     }
   );
 });

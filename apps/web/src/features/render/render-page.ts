@@ -1,5 +1,5 @@
 import { ProjectSnapshot, frameTimeUs, planProject } from "@tape-deck/domain";
-import { createEngine } from "@tape-deck/engine";
+import { createEngine, loadTitleFonts } from "@tape-deck/engine";
 import { Effect, FiberSet, Schema } from "effect";
 import {
   CanvasSource,
@@ -26,6 +26,15 @@ const StillRequest = Schema.fromJsonString(
     width: Schema.Int,
   })
 );
+
+const titleFonts = Effect.tryPromise({
+  catch: (cause) =>
+    new FramesFailed({
+      message: `Could not load the title fonts: ${cause instanceof Error ? cause.message : String(cause)}. Fix: rebuild the web app (pnpm build) so apps/web/dist has its font files.`,
+      url: "fonts",
+    }),
+  try: () => loadTitleFonts(document.fonts),
+});
 
 const encodeFailed = (cause: unknown) =>
   new FramesFailed({
@@ -74,6 +83,7 @@ const renderOnce = (
 const still = (json: string) =>
   Effect.gen(function* renderStill() {
     const request = yield* Schema.decodeEffect(StillRequest)(json);
+    yield* titleFonts;
     const { snapshot } = request;
     const plan = planProject(snapshot.project, snapshot.media);
     const canvas = new OffscreenCanvas(request.width, request.height);
@@ -158,6 +168,7 @@ const filmFailed = (step: string) => (cause: unknown) =>
 const film = (json: string) =>
   Effect.gen(function* renderFilm() {
     const request = yield* Schema.decodeEffect(FilmRequest)(json);
+    yield* titleFonts;
     const host = yield* RenderHost;
     const run = yield* FiberSet.makeRuntimePromise();
     const { snapshot } = request;

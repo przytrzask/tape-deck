@@ -4,6 +4,7 @@ export {
   ProjectSummary,
   ProjectUnreadable,
   addClipContract,
+  addTitleContract,
   applyPresetContract,
   cancelJobContract,
   contracts,
@@ -15,8 +16,11 @@ export {
   restoreVersionContract,
   getStillContract,
   moveClipContract,
+  moveTitleContract,
   redoContract,
   removeClipContract,
+  removeTitleContract,
+  updateTitleContract,
   setClipLookContract,
   setSettingsContract,
   setSoundContract,
@@ -284,6 +288,52 @@ export {
 export type { Preset, PresetNameValue } from "./presets.js";
 
 export { filmTimeline, planProject } from "./film.js";
+
+export {
+  DEFAULT_TITLE_ANIMATION_US,
+  DEFAULT_TITLE_LOOK,
+  DEFAULT_TITLE_TEXT,
+  DEFAULT_TITLE_US,
+  MAX_TITLE_ANIMATION_US,
+  MAX_TITLE_CHARS,
+  MIN_TITLE_US,
+  Title,
+  TitleAnimationUs,
+  TitleFont,
+  TitleId,
+  TitleLayer,
+  TitlePosition,
+  TitleSize,
+  TitleStyle,
+  TitleText,
+  titleAnimationSpans,
+  titleMomentAt,
+  titlesAt,
+} from "./titles.js";
+
+export type {
+  TitleFontValue,
+  TitleIdValue,
+  TitleLayerValue,
+  TitleLook,
+  TitleMoment,
+  TitlePositionValue,
+  TitleSizeValue,
+  TitleStyleValue,
+  TitleValue,
+} from "./titles.js";
+
+export {
+  addTitle,
+  moveTitle,
+  nextTitleId,
+  removeTitle,
+  titleSpanProblem,
+  titleTextProblem,
+  updateTitle,
+} from "./title-edits.js";
+
+export type { TitleLookInput } from "./title-edits.js";
 
 export {
   BRIGHT_OVERLAY,

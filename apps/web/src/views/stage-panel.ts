@@ -13,6 +13,13 @@ export const timecode = (us: number) => {
   return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
+export const clipTime = (us: number) => {
+  const tenths = Math.max(0, Math.floor(us / 100_000));
+  const seconds = Math.floor(tenths / 10);
+
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${tenths % 10}`;
+};
+
 export const transport = (h: H, model: EditorModelValue, durationUs: number) =>
   h.div.class("transport").children(
     h.button

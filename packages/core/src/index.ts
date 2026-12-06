@@ -31,13 +31,16 @@ export { listProjects } from "./handlers/projects.js";
 
 export {
   addClip,
+  addTitle,
   applyPreset,
   createProject,
   getProject,
   moveClip,
+  moveTitle,
   overlaysOf,
   redo,
   removeClip,
+  removeTitle,
   setClipLook,
   setEffectParam,
   setLook,
@@ -50,6 +53,7 @@ export {
   toggleEffect,
   trimClip,
   undo,
+  updateTitle,
 } from "./handlers/edits.js";
 
 export { listMusic, listOverlays } from "./handlers/assets.js";

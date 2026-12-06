@@ -3,6 +3,7 @@ import {
   ProjectSnapshot,
   ServerEvent,
   TimelineClipId,
+  TitleId,
   Transition,
 } from "@tape-deck/domain";
 import type { ProjectValue } from "@tape-deck/domain";
@@ -28,8 +29,32 @@ export type DragValue = typeof Drag.Type;
 
 export const TrimSide = Schema.Literals(["in", "out"]);
 
+export const TitleDrag = Schema.Struct({
+  moved: Schema.Boolean,
+  part: ClipPart,
+  startX: Schema.Finite,
+  titleId: TitleId,
+  usPerPx: Schema.Finite,
+});
+
+export type TitleDragValue = typeof TitleDrag.Type;
+
+export const TitleDraft = Schema.Struct({
+  text: Schema.String,
+  titleId: TitleId,
+});
+
 export const EditorMessage = UiSchema.TaggedEnum({
   CancelledDrag: {},
+  CancelledTitleDrag: {},
+  ClickedTitle: { titleId: TitleId },
+  ClickedTitleTrack: {},
+  CommittedTitleText: { text: Schema.String, titleId: TitleId },
+  DraggedTitle: { x: Schema.Finite },
+  PressedAddTitle: {},
+  PressedTitle: { part: ClipPart, titleId: TitleId, x: Schema.Finite },
+  ReleasedTitle: { x: Schema.Finite },
+  TypedTitle: { text: Schema.String, titleId: TitleId },
   ChangedQuality: { quality: Quality },
   ClickedBack: {},
   ClickedChip: { uid: Schema.Int },
@@ -97,10 +122,13 @@ export const EditorModel = Schema.Struct({
   seek: Seek,
   selected: Schema.NullOr(Schema.Int),
   selectedClip: Schema.NullOr(TimelineClipId),
+  selectedTitle: Schema.NullOr(TitleId),
   server: Schema.NullOr(ProjectSnapshot),
   stage: Schema.Literals(["starting", "running", "lost"]),
   stageMessage: Schema.String,
   stats: Schema.NullOr(StageStats),
+  titleDrag: Schema.NullOr(TitleDrag),
+  titleText: Schema.NullOr(TitleDraft),
   trackWidth: Schema.Finite,
 });
 
@@ -123,10 +151,13 @@ export const initialEditor: EditorModelValue = {
   seek: { atUs: 0, serial: 0 },
   selected: null,
   selectedClip: null,
+  selectedTitle: null,
   server: null,
   stage: "starting",
   stageMessage: "",
   stats: null,
+  titleDrag: null,
+  titleText: null,
   trackWidth: 0,
 };
 

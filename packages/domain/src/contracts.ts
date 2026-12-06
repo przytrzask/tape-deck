@@ -40,6 +40,17 @@ import {
   Settings,
   TimelineClipId,
 } from "./project.js";
+import {
+  MIN_TITLE_US,
+  TitleAnimationUs,
+  TitleFont,
+  TitleId,
+  TitleLayer,
+  TitlePosition,
+  TitleSize,
+  TitleStyle,
+  TitleText,
+} from "./titles.js";
 import { Still, VersionId, VersionLabel, VersionSummary } from "./versions.js";
 
 export const ProjectSummary = Schema.Struct({
@@ -344,6 +355,58 @@ export const setSettingsContract = defineContract("setSettings", {
   output: ProjectSnapshot,
 });
 
+const titleLookFields = {
+  font: Schema.optionalKey(TitleFont),
+  inUs: Schema.optionalKey(TitleAnimationUs),
+  layer: Schema.optionalKey(TitleLayer),
+  outUs: Schema.optionalKey(TitleAnimationUs),
+  position: Schema.optionalKey(TitlePosition),
+  size: Schema.optionalKey(TitleSize),
+  style: Schema.optionalKey(TitleStyle),
+};
+
+const TITLE_TIME =
+  "Times are film time in microseconds (every project snapshot's `timeline.durationUs` is the film's length); a title must lie inside the film and last at least " +
+  `${MIN_TITLE_US / 1_000_000} s.`;
+
+export const addTitleContract = defineContract("addTitle", {
+  description: `Add a title to the film's TITLES lane: white text with a soft shadow from \`startUs\` to \`endUs\`, independent of the clips under it. For example "add a title 'LAAX 2026' for the first 3 s" is \`{ text: "LAAX 2026", startUs: 0, endUs: 3000000 }\`. ${TITLE_TIME} Left-out fields get the defaults: style FLICKER, font CAMCORDER, size M, position CENTRE, layer UNDER (the tape look works on the text), 0.6 s in and 0.6 s out. The new title is the last one in \`titles\`, with the next free id. One undo step.`,
+  failure: editFailure,
+  input: projectInput({
+    ...titleLookFields,
+    endUs: Micros,
+    startUs: Micros,
+    text: TitleText,
+  }),
+  output: ProjectSnapshot,
+});
+
+export const updateTitleContract = defineContract("updateTitle", {
+  description:
+    "Change one title's words or look: send only the fields to change (text, style, font, size, position, layer, inUs, outUs). Its time on the film stays; use moveTitle for that. One undo step.",
+  failure: editFailure,
+  input: projectInput({
+    ...titleLookFields,
+    text: Schema.optionalKey(TitleText),
+    titleId: TitleId,
+  }),
+  output: ProjectSnapshot,
+});
+
+export const moveTitleContract = defineContract("moveTitle", {
+  description: `Move or retime one title: it then shows from \`startUs\` to \`endUs\`. ${TITLE_TIME} Changing the frame rate never moves titles. One undo step.`,
+  failure: editFailure,
+  input: projectInput({ endUs: Micros, startUs: Micros, titleId: TitleId }),
+  output: ProjectSnapshot,
+});
+
+export const removeTitleContract = defineContract("removeTitle", {
+  description: "Take one title off the film. One undo step.",
+  failure: editFailure,
+  input: projectInput({ titleId: TitleId }),
+  output: ProjectSnapshot,
+});
+
 export const undoContract = defineContract("undo", {
   description:
     "Undo the project's last edit, whoever made it (the browser or an agent). The host keeps the last 100 edits per project in memory, so a restart clears them; `history` in the snapshot says how many steps undo and redo have.",
@@ -464,6 +527,10 @@ export const contracts = [
   setTransitionContract,
   setMusicContract,
   setSettingsContract,
+  addTitleContract,
+  updateTitleContract,
+  moveTitleContract,
+  removeTitleContract,
   undoContract,
   redoContract,
   listOverlaysContract,

@@ -42,3 +42,22 @@ export { TRANSITIONS, transitionPass } from "./transitions/index.js";
 export type { TransitionDef } from "./transitions/index.js";
 
 export type { StampContext } from "./stamp.js";
+
+export {
+  TITLE_TYPEFACES,
+  loadTitleFonts,
+  typefaceCss,
+} from "./titles/fonts.js";
+
+export type { TitleTypeface } from "./titles/fonts.js";
+
+export { TITLE_SIZES, TITLE_WHITE, TitleArtist } from "./titles/draw.js";
+
+export {
+  CURSOR_BLINK_US,
+  FLICKER_STEP_US,
+  hashUnit,
+  revealTitle,
+} from "./titles/reveal.js";
+
+export type { GlyphState, Reveal, TextUnits } from "./titles/reveal.js";

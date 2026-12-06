@@ -17,12 +17,15 @@ import { TapeDeckConfig } from "../src/config.js";
 import { listOverlays } from "../src/handlers/assets.js";
 import {
   addClip,
+  addTitle,
   applyPreset,
   createProject,
   getProject,
   moveClip,
+  moveTitle,
   redo,
   removeClip,
+  removeTitle,
   setClipLook,
   setEffectParam,
   setLook,
@@ -32,6 +35,7 @@ import {
   toggleEffect,
   trimClip,
   undo,
+  updateTitle,
 } from "../src/handlers/edits.js";
 import { listProjects } from "../src/handlers/projects.js";
 import { JobQueue } from "../src/jobs/job-queue.js";
@@ -375,6 +379,73 @@ describe("timeline handlers", () => {
           own.project.clips[1]?.look
         );
         expect(again.project.revision).toBe(back.project.revision + 1);
+      }).pipe(Effect.scoped, Effect.provide(host("unset")))
+  );
+
+  it.effect(
+    "titles are saved with the project, each title edit is one undo step, and a refused one is not",
+    () =>
+      Effect.gen(function* titlesUndo() {
+        const two = yield* twoClips;
+        const filmUs = two.timeline?.durationUs ?? 0;
+
+        const added = yield* addTitle.handler({
+          endUs: Micros.make(Math.min(filmUs, 1_000_000)),
+          projectId,
+          startUs: Micros.make(0),
+          text: "LAAX 2026",
+        });
+
+        const [title] = added.project.titles;
+        const id = yield* must(title?.id, "the new title");
+
+        const typed = yield* updateTitle.handler({
+          projectId,
+          style: "TYPEWRITER",
+          text: "LAAX\n2026",
+          titleId: id,
+        });
+
+        const moved = yield* moveTitle.handler({
+          endUs: Micros.make(filmUs),
+          projectId,
+          startUs: Micros.make(filmUs - 600_000),
+          titleId: id,
+        });
+
+        const refused = yield* moveTitle
+          .handler({
+            endUs: Micros.make(filmUs + 1),
+            projectId,
+            startUs: Micros.make(0),
+            titleId: id,
+          })
+          .pipe(Effect.flip);
+
+        expect(refused._tag).toBe("EditRejected");
+        expect(typed.project.titles[0]).toMatchObject({
+          style: "TYPEWRITER",
+          text: "LAAX\n2026",
+        });
+        expect(moved.history).toEqual({ redo: 0, undo: 5 });
+
+        const removed = yield* removeTitle.handler({ projectId, titleId: id });
+
+        expect(removed.project.titles).toEqual([]);
+
+        const reread = yield* getProject.handler({ projectId });
+
+        expect(reread.project.titles).toEqual([]);
+
+        yield* undo.handler({ projectId });
+
+        const back = yield* undo.handler({ projectId });
+
+        expect(back.project.titles).toEqual(typed.project.titles);
+
+        const first = yield* undo.handler({ projectId });
+
+        expect(first.project.titles).toEqual(added.project.titles);
       }).pipe(Effect.scoped, Effect.provide(host("unset")))
   );
 });
