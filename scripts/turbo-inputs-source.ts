@@ -63,6 +63,9 @@ const parameterizedReadBoundaries = new Map(
     "packages/core/src/handlers/projects.ts": temporary(
       "<configured TAPEDECK_DATA_DIR>/**"
     ),
+    "packages/engine/test/engine.pixel.test.ts": hashed(
+      "packages/engine/test/goldens/**"
+    ),
     "apps/catalog/test/SqliteCatalog.ts": hashed("apps/catalog/migrations/**"),
     "apps/cli/src/mcp-skills.ts": hashed("apps/site/dist/content/**"),
     "apps/infra/test/preview-content.test.ts": hashed("apps/web/dist/**"),

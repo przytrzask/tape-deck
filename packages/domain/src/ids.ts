@@ -18,3 +18,10 @@ export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
   .annotate({
     description: "Project revision; every saved edit adds one",
   });
+
+export const AssetId = Schema.String.check(Schema.isMinLength(1))
+  .pipe(Schema.brand("AssetId"))
+  .annotate({
+    description:
+      "An asset from the asset folder, for example an overlay video: `vhs-play08`",
+  });

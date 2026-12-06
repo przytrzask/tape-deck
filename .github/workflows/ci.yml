@@ -42,6 +42,7 @@ jobs:
       - name: Check and test
         env:
           LANDMINES_BASE: ${{ github.event.pull_request.base.sha }}
+          TAPEDECK_GPU_TESTS: "off"
         run: pnpm turbo run check test build --concurrency=2
       - name: Report Turbo cache story
         if: always()

@@ -127,6 +127,30 @@ describe("architecture boundary rules", () => {
   );
 
   lintTest(
+    "keeps packages/engine free of Node built-ins and host packages",
+    (fixture) => {
+      for (const source of [
+        'import { readFileSync } from "node:fs";\n\nexport const read = readFileSync;\n',
+        'import { probe } from "@tape-deck/media";\n\nexport const run = probe;\n',
+        'import { listProjects } from "@tape-deck/core";\n\nexport const list = listProjects;\n',
+        'import { chromium } from "playwright-core";\n\nexport const browser = chromium;\n',
+      ]) {
+        fixture("packages/engine/src", source).rejects(
+          "The engine runs only in the browser"
+        );
+      }
+
+      for (const source of [
+        'import { Option } from "effect";\n\nexport const none = Option.none;\n',
+        'import { segmentsAt } from "@tape-deck/domain";\n\nexport const at = segmentsAt;\n',
+        'import { EFFECTS } from "./effects/index.js";\n\nexport const all = EFFECTS;\n',
+      ]) {
+        fixture("packages/engine/src", source).passes();
+      }
+    }
+  );
+
+  lintTest(
     "keeps Node built-ins and host packages out of the web app",
     (fixture) => {
       for (const source of [

@@ -1,0 +1,130 @@
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { Effect, FileSystem, Layer, Path } from "effect";
+
+import { Harness } from "../test/support/harness.ts";
+import { encodePng } from "../test/support/png.ts";
+
+const FRAMES = [0, 45, 90];
+
+const SHEET_FRAME = 45;
+
+const fileFor = (caseId: string, frame: number) =>
+  `${caseId}-f${String(frame).padStart(3, "0")}.png`;
+
+const pocArgument = () => {
+  const at = process.argv.indexOf("--poc");
+
+  return at === -1 ? undefined : process.argv[at + 1];
+};
+
+const sheet = (
+  rows: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly origin: string;
+  }[],
+  renderer: string,
+  withPoc: boolean
+) => {
+  const cells = rows
+    .map((row) => {
+      const goldens = FRAMES.map(
+        (frame) => `<td><img src="${fileFor(row.id, frame)}"></td>`
+      ).join("");
+
+      const pocFile =
+        row.origin === "poc"
+          ? fileFor(row.id, SHEET_FRAME)
+          : `poc/${fileFor(row.id, SHEET_FRAME)}`;
+
+      const poc = withPoc ? `<td><img src="${pocFile}"></td>` : "";
+
+      return `<tr><th>${row.label}<small>${row.origin === "poc" ? "golden from the POC engine" : "golden from the new engine"}</small></th>${goldens}${poc}</tr>`;
+    })
+    .join("\n");
+
+  return `<!doctype html>
+<meta charset="utf-8">
+<title>Tape Deck engine goldens</title>
+<style>
+body { background: #0a0a0a; color: #cfcfcf; font: 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .04em; padding: 14px; }
+th { text-align: left; padding-right: 14px; vertical-align: middle; }
+th small { display: block; color: #6c6c6c; font-weight: normal; }
+td { padding: 4px; }
+img { display: block; width: 320px; border-radius: 4px; }
+thead th { color: #fff; }
+</style>
+<p>Rendered by ${renderer}. Each row: the goldens at frames ${FRAMES.join(", ")}${withPoc ? `, then the POC engine at frame ${SHEET_FRAME} on the same fixture (CHROMA GHOST trails in the POC come from its own feedback loop)` : ""}.</p>
+<table>
+<thead><tr><th>LOOK</th>${FRAMES.map((frame) => `<th>FRAME ${frame}</th>`).join("")}${withPoc ? "<th>POC</th>" : ""}</tr></thead>
+${cells}
+</table>
+`;
+};
+
+const program = Effect.gen(function* writeGoldens() {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const harness = yield* Harness;
+  const pocDir = pocArgument();
+  const outDir = path.join(import.meta.dirname, "..", "test", "goldens");
+  yield* fs.makeDirectory(path.join(outDir, "poc"), { recursive: true });
+  const cases = yield* harness.cases;
+
+  for (const golden of cases) {
+    if (golden.origin === "poc" && pocDir === undefined) {
+      yield* Effect.logWarning(
+        `Kept ${golden.id}: its goldens come from the POC engine. Pass --poc <vhs-memories/app> to rewrite them.`
+      );
+    } else {
+      const spec = { frames: FRAMES, steps: golden.steps };
+
+      const shots =
+        golden.origin === "poc"
+          ? yield* harness.renderPoc(spec)
+          : yield* harness.render(spec);
+
+      for (const [index, shot] of shots.entries()) {
+        yield* fs.writeFile(
+          path.join(outDir, fileFor(golden.id, FRAMES[index] ?? 0)),
+          encodePng(shot)
+        );
+      }
+    }
+
+    if (pocDir !== undefined && golden.origin === "engine") {
+      const [reference] = yield* harness.renderPoc({
+        frames: [SHEET_FRAME],
+        steps: golden.steps,
+      });
+
+      if (reference !== undefined) {
+        yield* fs.writeFile(
+          path.join(outDir, "poc", fileFor(golden.id, SHEET_FRAME)),
+          encodePng(reference)
+        );
+      }
+    }
+
+    yield* Effect.log(`Wrote ${golden.id} (${golden.origin})`);
+  }
+
+  yield* fs.writeFileString(
+    path.join(outDir, "index.html"),
+    sheet(cases, harness.renderer, pocDir !== undefined)
+  );
+  yield* Effect.log(`Goldens written to ${outDir} by ${harness.renderer}`);
+});
+
+const pocDir = pocArgument();
+
+NodeRuntime.runMain(
+  program.pipe(
+    Effect.provide(
+      Layer.merge(
+        Harness.layer(pocDir === undefined ? {} : { pocDir }),
+        NodeServices.layer
+      )
+    )
+  )
+);

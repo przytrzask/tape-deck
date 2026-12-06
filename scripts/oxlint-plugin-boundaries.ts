@@ -188,6 +188,19 @@ const reportTapeDeckLayer = (
     }
   }
 
+  if (isWithin(filename, "packages/engine/src")) {
+    const allowed =
+      /^effect(?:\/|$)/u.test(specifier) ||
+      /^@tape-deck\/domain(?:\/|$)/u.test(specifier) ||
+      (specifier.startsWith(".") &&
+        target !== null &&
+        isWithin(target, "packages/engine/src"));
+
+    if (!allowed) {
+      context.report({ data: { specifier }, messageId: "engineBrowser", node });
+    }
+  }
+
   if (
     isWithin(filename, "apps/web/src") &&
     (isBuiltin(specifier) ||
@@ -941,6 +954,8 @@ const noCrossLayerImports = defineRule({
     messages: {
       domainPure:
         "packages/domain imports {{specifier}}. Domain code runs in the browser, the host and tests, so it may import only `effect`, `@tape-deck/capability/contract` and its own modules. Fix: move host work into `packages/core` and pass the result in, or keep the type in `packages/domain`.",
+      engineBrowser:
+        "packages/engine imports {{specifier}}. The engine runs only in the browser (preview, stills and export pages), so it may import only `effect`, `@tape-deck/domain` and its own modules. Fix: keep host work in `packages/core` or `packages/media`, and pass pixels in through a `FrameSource`.",
       webHost:
         "apps/web imports {{specifier}}. The browser bundle cannot load Node built-ins or host packages (core, media). Fix: call the matching contract through the RPC client in `apps/web/src/client/rpc.ts`.",
       capabilityDomain:

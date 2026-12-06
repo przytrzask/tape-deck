@@ -42,7 +42,8 @@ pnpm e2e
 
 ```text
 packages/capability  defineContract, implement, projections (from rat-stack)
-packages/domain      ids, schemas, contracts; pure, browser-safe
+packages/domain      ids, schemas, contracts, looks, the film plan; pure, browser-safe
+packages/engine      the WebGL2 effects rack, renderAt(film time); browser only
 packages/core        host handlers and config
 packages/motion      easing and springs for the UI
 apps/cli             tapedeck serve | mcp: the composition root

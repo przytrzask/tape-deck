@@ -146,6 +146,12 @@
         "$TURBO_ROOT$/tools/oxlint/landmines/{baseline,finding}.ts"
       ]
     },
+    "@tape-deck/engine#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
+      "outputs": [],
+      "passThroughEnv": ["TAPEDECK_GPU_TESTS"]
+    },
     "@tape-deck/cli#test": {
       "dependsOn": ["build"],
       "outputs": [],

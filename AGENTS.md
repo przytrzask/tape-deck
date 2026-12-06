@@ -19,6 +19,7 @@ Workspace `package.json` files declare the pinned stack. Keep dependencies exact
 - TypeScript `7.0.2` in strict mode, patched by `@effect/tsgo` `0.74.1` in `prepare` so the Effect language service diagnostics in `tsconfig.base.json` fail `tsc`, not just the editor. Escape hatch for a real boundary: `// @effect-diagnostics-next-line <rule>:off` with a reason
 - `@yielded/effect-tsrs` `0.2.3` runs `typecheck` and `check` with `diagnostics --project tsconfig.json --strict --type-check`. Keep `ignoreEffectWarningsInTscExitCode` false. Patched TypeScript runs through `typecheck:tsc` at checker bumps (`pnpm bump:checkers`), not on every run.
 - Plain tsrs `7.1.0-beta.tsrs6` stays in `typecheck:fast`. It has no Effect diagnostics; use `typecheck` or `check` for those.
+- `playwright-core` `1.65.1` (Chromium 159, already in the lockfile through `@e2e-dev/web`) and `vite` `8.4.0` drive the engine pixel tests: Vite bundles a test page, Playwright renders it on the GPU.
 - `@effect/vitest` `4.2.0` for every Effect test: `it.effect` and `it.layer(layer)`; `Effect.run*` and `ManagedRuntime.make` in test files are a lint error
 - `@oxlint/plugins` `1.96.0` for the typed lint rules in `scripts/oxlint-plugin-*.ts` and the vendored [anti-slop](https://github.com/dmmulroy/anti-slop) rules in `tools/oxlint/anti-slop/`. The MIT rules from Landmines live in `tools/oxlint/landmines/`; `pnpm check:landmines` enforces exact, reasoned budget entries.
 - Oxlint `1.96.0` with Ultracite `8.3.2`, Oxfmt `0.81.0`, and Turborepo `2.11.13`
@@ -30,13 +31,14 @@ The base Effect plugin owns diagnostic severity. Child configs may add exact `al
 ## Packages
 
 - **`@tape-deck/capability`** (`packages/capability`): `defineContract`, `implement`, and the `toCommand`, `toHttpApi`, `toToolkit`, `toRpc`, `toRpcGroup` and browser-safe `toWebMcp` projections. Kept from rat-stack unchanged apart from the code-mode cut.
-- **`@tape-deck/domain`** (`packages/domain`): pure and browser-safe. Ids, schemas and every contract (`defineContract`: names and schemas only). Imports only `effect` and `@tape-deck/capability/contract`.
+- **`@tape-deck/domain`** (`packages/domain`): pure and browser-safe. Ids, schemas and every contract (`defineContract`: names and schemas only), effect ids and param schemas (no GLSL), `Look`, and `planFilm`/`segmentsAt`. Imports only `effect` and `@tape-deck/capability/contract`.
+- **`@tape-deck/engine`** (`packages/engine`): browser only. The WebGL2 effects rack (`createEngine(canvas)` → `setPlan`, `renderAt(tUs, frames)`, `resize`, `dispose`), one file per effect under `src/effects/`, the built-in `PRESETS`, `FrameSource` and `TestFrames`. Plain synchronous code: every input is a function of film time. Imports only `effect` and `@tape-deck/domain`.
 - **`@tape-deck/core`** (`packages/core`): host only. `TapeDeckConfig` and the contract handlers (`implement`). Later phases add the project store, footage index and job queue here.
 - **`@tape-deck/motion`** (`packages/motion`): easing, tweens and springs for the UI. Dependency-free.
 - **`@tape-deck/cli`** (`apps/cli`): the `tapedeck` binary and composition root. `tapedeck serve` serves the web build, `/rpc`, `/api/*`, `/openapi.json`, `/docs` and MCP over Streamable HTTP at `/mcp`; `tapedeck mcp` serves MCP over stdio.
 - **`@tape-deck/web`** (`apps/web`): Effect UI app on Vite. Talks to the host only through an `RpcClient` over `toRpcGroup(contracts)` at `/rpc`.
 
-Later phases add `packages/engine` (browser-only WebGL2 engine) and `packages/media` (host-only ffprobe/ffmpeg).
+A later phase adds `packages/media` (host-only ffprobe/ffmpeg).
 
 ## Nouns
 
@@ -54,6 +56,8 @@ Later phases add `packages/engine` (browser-only WebGL2 engine) and `packages/me
 - **`pnpm test`**: Build and run the Vitest suite once
 - **`pnpm build`**: Compile package outputs, including the `apps/web` Vite build
 - **`pnpm cli <args>`**: Build and run the `tapedeck` CLI, for example `pnpm cli serve`
+- **`pnpm --filter @tape-deck/engine test`**: Engine pixel goldens and repeatability in headless Chromium (`playwright-core`, `--use-angle=metal` on macOS). They need a GPU; `TAPEDECK_GPU_TESTS=off` skips them (CI sets it). A real-GPU check fails the suite when Chromium falls back to SwiftShader
+- **`pnpm --filter @tape-deck/engine goldens -- --poc <vhs-memories/app>`**: Rewrite the engine goldens and `packages/engine/test/goldens/index.html`. `--poc` also rewrites the goldens that come from the POC engine and the POC column of the contact sheet; without it those goldens are kept
 - **`pnpm e2e`**: Build, start `tapedeck serve` on a free port with a fresh data folder under `.e2e/data/`, and run `e2e/*.e2e.ts`
 - **`pnpm typecheck`** / **`pnpm typecheck:fast`** / **`pnpm typecheck:tsc`**: strict effect-tsrs / fast tsrs / patched tsc
 - **`pnpm bump:checkers`**: Bump both checker pins and run parity; never commits
@@ -104,9 +108,11 @@ Preserve existing work. Inspect status before editing, stage only files changed 
 domain ──► core ──► cli
 capability ──► domain, core
 domain ──► web   (contracts only, via @tape-deck/capability/rpc-group)
+domain ──► engine ──► web
 ```
 
 - `packages/domain` imports only `effect` and `@tape-deck/capability/contract`: no Node built-ins, no `@tape-deck/core`. `rat-stack-boundaries/no-cross-layer-imports` enforces it.
+- `packages/engine/src` imports only `effect`, `@tape-deck/domain` and its own modules. The same rule enforces it.
 - `apps/web` never imports `@tape-deck/core`, `@tape-deck/media` or Node built-ins. The same rule enforces it for every file in `apps/web/src`.
 - `rat-stack-boundaries/no-hand-rolled-surface` keeps `Rpc.make`, `RpcGroup.make`, `HttpApi*`, `Tool.make` and `Toolkit.make` inside `packages/capability`.
 - `apps/cli/src/surfaces.ts` is the composition root: `toHttpApi` (`/api/*`, OpenAPI), `toRpc` (`/rpc`), `toToolkit` (`/mcp` over HTTP and `tapedeck mcp` over stdio), and the static web build at `/`.

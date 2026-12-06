@@ -1,0 +1,139 @@
+import { Option, Schema } from "effect";
+
+import { DEFAULT_STAMP_WALL_US } from "./datestamp.js";
+import type { LookValue } from "./look.js";
+
+export const Framing = Schema.Literals(["fill", "fit"]).annotate({
+  description:
+    "How a clip that does not match the film's aspect is placed: `fill` crops it, `fit` adds bars",
+});
+
+export type FramingValue = typeof Framing.Type;
+
+export interface PlanClip {
+  readonly id: string;
+  readonly inUs: number;
+  readonly look: Option.Option<LookValue>;
+  readonly outUs: number;
+  readonly source: string;
+}
+
+export interface PlanInput {
+  readonly clips: readonly PlanClip[];
+  readonly fps: number;
+  readonly framing: FramingValue;
+  readonly look: LookValue;
+}
+
+export interface ClipMedia {
+  readonly wallStartUs: Option.Option<number>;
+}
+
+export interface Segment {
+  readonly clipId: string;
+  readonly endUs: number;
+  readonly inUs: number;
+  readonly index: number;
+  readonly look: LookValue;
+  readonly source: string;
+  readonly startUs: number;
+  readonly wallStartUs: number;
+}
+
+export interface FilmPlan {
+  readonly durationUs: number;
+  readonly fps: number;
+  readonly framing: FramingValue;
+  readonly segments: readonly Segment[];
+}
+
+export interface ActiveSegment {
+  readonly segment: Segment;
+  readonly sourceUs: number;
+}
+
+const noMedia: ClipMedia = { wallStartUs: Option.none() };
+
+export const planFilm = (
+  input: PlanInput,
+  media: (source: string) => ClipMedia = () => noMedia
+): FilmPlan => {
+  const segments: Segment[] = [];
+  let startUs = 0;
+
+  for (const clip of input.clips) {
+    const lengthUs = Math.max(0, clip.outUs - clip.inUs);
+
+    if (lengthUs > 0) {
+      segments.push({
+        clipId: clip.id,
+        endUs: startUs + lengthUs,
+        inUs: clip.inUs,
+        index: segments.length,
+        look: Option.getOrElse(clip.look, () => input.look),
+        source: clip.source,
+        startUs,
+        wallStartUs: Option.getOrElse(
+          media(clip.source).wallStartUs,
+          () => DEFAULT_STAMP_WALL_US
+        ),
+      });
+      startUs += lengthUs;
+    }
+  }
+
+  return {
+    durationUs: startUs,
+    fps: input.fps,
+    framing: input.framing,
+    segments,
+  };
+};
+
+const segmentIndexAt = (plan: FilmPlan, tUs: number) => {
+  let low = 0;
+  let high = plan.segments.length - 1;
+
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const segment = plan.segments[middle];
+
+    if (segment === undefined) {
+      return -1;
+    }
+
+    if (tUs < segment.startUs) {
+      high = middle - 1;
+    } else if (tUs >= segment.endUs) {
+      low = middle + 1;
+    } else {
+      return middle;
+    }
+  }
+
+  return -1;
+};
+
+export const segmentsAt = (
+  plan: FilmPlan,
+  tUs: number
+): readonly ActiveSegment[] => {
+  const segment = plan.segments[segmentIndexAt(plan, tUs)];
+
+  return segment === undefined
+    ? []
+    : [{ segment, sourceUs: segment.inUs + (tUs - segment.startUs) }];
+};
+
+export const frameIndexAt = (fps: number, tUs: number) =>
+  Math.floor((tUs * fps) / 1_000_000);
+
+export const frameTimeUs = (fps: number, frame: number) => {
+  const exact = frame * 1_000_000;
+  const rounded = Math.ceil(exact / fps);
+
+  return (rounded - 1) * fps >= exact ? rounded - 1 : rounded;
+};
+
+export const overlayTimeUs = (segment: Segment, tUs: number, speed: number) =>
+  Math.floor((tUs - segment.startUs) * speed);
