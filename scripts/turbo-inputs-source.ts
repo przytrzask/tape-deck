@@ -69,6 +69,7 @@ const parameterizedReadBoundaries = new Map(
     "packages/media/src/testing/fixture-footage.ts": temporary(
       "<footage written by scripts/make-fixture-footage.sh>/**"
     ),
+    "packages/core/test/footage.test.ts": temporary(),
     "packages/media/test/prepare.test.ts": temporary(),
     "packages/media/test/probe.test.ts": temporary(),
     "packages/engine/test/engine.pixel.test.ts": hashed(

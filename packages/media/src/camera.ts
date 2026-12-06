@@ -29,7 +29,7 @@ export const cameraOf = ({ formatTags, videoHandler }: CameraHints) => {
     return "iphone";
   }
 
-  if (/^dji/iu.test(encoder) || /^dji\.avc$/iu.test(videoHandler ?? "")) {
+  if (/^dji/iu.test(encoder) || /\bdji\.avc\b/iu.test(videoHandler ?? "")) {
     return "dji";
   }
 

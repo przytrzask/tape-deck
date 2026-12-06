@@ -53,6 +53,8 @@ import { TripClockFile, clockShifts, withFix } from "./clock.js";
 
 const PROBE_CONCURRENCY = 6;
 
+const INDEX_VERSION = 2;
+
 const IndexEntry = Schema.Struct({
   file: Schema.String,
   info: Schema.NullOr(ClipInfo),
@@ -65,7 +67,7 @@ type IndexEntryValue = typeof IndexEntry.Type;
 
 const TripIndexFile = Schema.Struct({
   entries: Schema.Array(IndexEntry),
-  version: Schema.Literal(1),
+  version: Schema.Literal(INDEX_VERSION),
 });
 
 const decodeIndex = Schema.decodeUnknownEffect(
@@ -318,7 +320,10 @@ export class Footage extends Context.Service<
           );
 
           if (changed || entries.length !== cached.size) {
-            const text = yield* encodeIndex({ entries, version: 1 }).pipe(
+            const text = yield* encodeIndex({
+              entries,
+              version: INDEX_VERSION,
+            }).pipe(
               Effect.mapError(dataFailed(paths.tripIndex(trip), "encode"))
             );
 

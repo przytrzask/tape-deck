@@ -45,7 +45,7 @@ tag_camera "$work/land.mp4" "$trip/DJI_0012.MP4" "DJIAction2" 2000-01-06T10:00:0
 tag_camera "$work/land.mp4" "$trip/DJI_0013.MP4" "DJIAction2" 2000-01-06T10:05:00Z 180
 
 ffmpeg -v error -y -i "$work/land.mp4" -map 0 -c copy -metadata creation_time=2023-07-01T10:00:00Z \
-  -metadata:s:v:0 handler_name=DJI.AVC "$trip/DJI_0703.MP4"
+  -metadata:s:v:0 handler_name=$'\x10DJI.AVC' "$trip/DJI_0703.MP4"
 
 ffmpeg -v error -y -f lavfi -i "testsrc2=size=320x180:rate=30:duration=1" -f lavfi -i "sine=frequency=330:duration=1" \
   -vf setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc -c:v libx264 -pix_fmt yuv420p \

@@ -180,6 +180,36 @@ describe("Footage", () => {
     }).pipe(Effect.scoped, Effect.provide(environment("fixture")))
   );
 
+  it.effect(
+    "probes everything again when the cached index has an older format",
+    () =>
+      Effect.gen(function* reprobesOldIndex() {
+        const footage = yield* Footage;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { dataDir } = yield* TapeDeckConfig;
+
+        const indexFile = path.join(
+          dataDir,
+          "cache",
+          "trips",
+          `${FIXTURE_TRIP}.json`
+        );
+
+        yield* footage.listClips(trip);
+        const before = yield* probes;
+        const text = yield* fs.readFileString(indexFile);
+
+        yield* fs.writeFileString(
+          indexFile,
+          text.replace(/"version":\d+/u, '"version":1')
+        );
+        yield* footage.listClips(trip);
+
+        expect((yield* probes) - before).toBe(7);
+      }).pipe(Effect.scoped, Effect.provide(environment("fixture")))
+  );
+
   it.effect.prop(
     "a clock shift moves every clip of that camera by the shift, and no other clip",
     {
