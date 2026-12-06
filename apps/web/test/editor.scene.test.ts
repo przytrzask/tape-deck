@@ -6,6 +6,7 @@ import {
   Revision,
   VersionId,
   addClip,
+  applyPreset,
   createProject,
   planProject,
   setInstanceOverlay,
@@ -23,6 +24,7 @@ import { Locator } from "effect/ui/testing";
 import { Edits } from "../src/client/edit.js";
 import { LoadProject } from "../src/client/load-project.js";
 import { SendEdit } from "../src/client/send-edit.js";
+import { ChosenInView } from "../src/features/rack/chosen-in-view.js";
 import { EngineStage } from "../src/features/stage/engine-stage.js";
 import { TrackWidth } from "../src/features/timeline/track-width.js";
 import { EditorNoDeps, sendCommand } from "../src/views/editor.js";
@@ -85,16 +87,19 @@ const chips = Locator.inside(
   HtmlLocator.role("listitem")
 );
 
-const opened = Effect.gen(function* openEditor() {
-  const s = yield* HtmlScene.make(EditorNoDeps, { projectId });
+const openedWith = (overlays: readonly OverlaySummaryValue[]) =>
+  Effect.gen(function* openEditor() {
+    const s = yield* HtmlScene.make(EditorNoDeps, { projectId });
 
-  return s
-    .loaded("music", [])
-    .loaded("overlays", [])
-    .resolve(LoadProject, snapshotOf(withClip))
-    .expectMount(stageOf(withClip))
-    .mounted(TrackWidth, 1000);
-});
+    return s
+      .loaded("music", [])
+      .loaded("overlays", overlays)
+      .resolve(LoadProject, snapshotOf(withClip))
+      .expectMount(stageOf(withClip))
+      .mounted(TrackWidth, 1000);
+  });
+
+const opened = openedWith([]);
 
 const PERFORATION = AssetId.make(
   "EZCO-DirtyLetterboxes2-HD/Film Perforations/16mm_Perf50D_Alpha_Normal.mov"
@@ -131,6 +136,19 @@ const OVERLAY_LIST: readonly OverlaySummaryValue[] = [
 ];
 
 const overlayList = HtmlLocator.role("list", { name: "Overlay videos" });
+
+const parameters = HtmlLocator.role("region", { name: "Parameters" });
+
+const chipButton = HtmlLocator.role("button", { name: /^011 OVERLAY LAYER/u });
+
+const pressed = Locator.attr("aria-pressed", "true");
+
+const pressedChip = Locator.inside(chips, Locator.and(chipButton, pressed));
+
+const chosenButton = Locator.inside(
+  overlayList,
+  Locator.and(HtmlLocator.role("button"), pressed)
+);
 
 const overlayButtons = Locator.inside(overlayList, HtmlLocator.role("button"));
 
@@ -171,6 +189,7 @@ describe("Editor", () => {
               })
             )
           )
+          .expectMount(ChosenInView({ chosen: "" }))
           .expect(overlayButtons)
           .toHaveCount(4)
           .type(HtmlLocator.label("SOURCE"), "perf alpha")
@@ -183,7 +202,7 @@ describe("Editor", () => {
           )
           .expect(perforationButton)
           .toHaveAttribute("aria-pressed", "true")
-          .expect(HtmlLocator.role("combobox", { name: /^BLEND/u }))
+          .expect(HtmlLocator.role("combobox", { name: "BLEND" }))
           .toHaveValue("6");
       })
   );
@@ -230,9 +249,14 @@ describe("Editor", () => {
       const two = toggleEffect(one, { effectId: "overlay" });
 
       s.click(row("011 OVERLAY LAYER"))
+        .expectMount(ChosenInView({ chosen: "" }))
         .click(row("011 OVERLAY LAYER"))
         .expect(chips)
         .toHaveCount(2)
+        .expect(pressedChip)
+        .toHaveCount(1)
+        .expect(Locator.attr("id", "overlay-2"))
+        .toHaveCount(1)
         .expect(row("011 OVERLAY LAYER"))
         .toHaveAttribute("aria-pressed", "true")
         .expectMount(stageOf(two))
@@ -241,6 +265,86 @@ describe("Editor", () => {
         .expect(chips)
         .toHaveCount(2);
     })
+  );
+
+  it.effect(
+    "clicking 011 OVERLAY LAYER selects the new layer, so PARAMETERS shows its SOURCE picker",
+    () =>
+      Effect.gen(function* selectsNewOverlay() {
+        const s = yield* openedWith(OVERLAY_LIST);
+        const [first] = OVERLAY_LIST;
+        const firstId = first?.id ?? PERFORATION;
+
+        const layered = toggleEffect(withClip, {
+          effectId: "overlay",
+          overlay: firstId,
+        });
+
+        s.expect(parameters)
+          .toHaveText(/CLICK A CHIP TO CHANGE ITS SETTINGS OR OVERLAY VIDEO/u)
+          .click(row("011 OVERLAY LAYER"))
+          .expectMount(ChosenInView({ chosen: firstId }))
+          .expect(pressedChip)
+          .toHaveCount(1)
+          .expect(HtmlLocator.label("SOURCE"))
+          .toHaveCount(1)
+          .expect(chosenButton)
+          .toHaveAttribute("title", firstId)
+          .resolve(
+            SendEdit,
+            snapshotOf({ ...layered, revision: Revision.make(2) })
+          )
+          .expect(pressedChip)
+          .toHaveCount(1);
+      })
+  );
+
+  it.effect(
+    "applying WORN RENTAL TAPE selects its overlay layer and shows the video it uses",
+    () =>
+      Effect.gen(function* selectsPresetOverlay() {
+        const s = yield* openedWith(OVERLAY_LIST);
+        const worn = applyPreset(withClip, { preset: "WORN RENTAL TAPE" });
+
+        const overlay = worn.look.effects.find(
+          (instance) => instance.effectId === "overlay"
+        );
+
+        const chosen = Option.getOrElse(
+          overlay?.overlay ?? Option.none(),
+          () => ""
+        );
+
+        s.click(
+          Locator.inside(
+            HtmlLocator.role("navigation", { name: "Looks" }),
+            HtmlLocator.role("button", { name: "WORN RENTAL TAPE" })
+          )
+        )
+          .expectMount(ChosenInView({ chosen }))
+          .expect(
+            Locator.inside(
+              chips,
+              Locator.and(
+                HtmlLocator.role("button", {
+                  name: /^011 OVERLAY LAYER · EZCO-VHS-Play08\.mp4/u,
+                }),
+                pressed
+              )
+            )
+          )
+          .toHaveCount(1)
+          .expect(HtmlLocator.role("heading", { name: "011 OVERLAY LAYER" }))
+          .toHaveCount(1)
+          .expect(HtmlLocator.label("SOURCE"))
+          .toHaveCount(1)
+          .resolve(
+            SendEdit,
+            snapshotOf({ ...worn, revision: Revision.make(2) })
+          )
+          .expect(HtmlLocator.label("SOURCE"))
+          .toHaveCount(1);
+      })
   );
 
   it.effect("keeps the server's later edit when its own edit is saved", () =>

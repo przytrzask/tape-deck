@@ -19,10 +19,12 @@ import type {
 } from "@tape-deck/domain";
 import { EFFECTS, EFFECTS_BY_ID, effectNumber } from "@tape-deck/engine";
 import { Option, Schema } from "effect";
+import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { Edits } from "../client/edit.js";
 import type { EditValue } from "../client/edit.js";
+import { ChosenInView } from "../features/rack/chosen-in-view.js";
 import { EditorMessage } from "./editor-state.js";
 import type { EditorMessageValue } from "./editor-state.js";
 import type { LookScope } from "./timeline-model.js";
@@ -185,11 +187,30 @@ const scopeBar = (h: H, scope: LookScope, ownLook: EditValue | undefined) =>
           .children(scope.own ? "USE FILM LOOK" : "OWN LOOK")
     );
 
+const chipThumb = (
+  h: H,
+  instance: EffectInstanceValue,
+  overlays: readonly OverlaySummaryValue[]
+) => {
+  const url = Option.match(instance.overlay, {
+    onNone: () => null,
+    onSome: (id) =>
+      overlays.find((overlay) => overlay.id === id)?.thumbnailUrl ?? null,
+  });
+
+  return url === null
+    ? h.span.class("cthumb empty").attr("aria-hidden", "true")
+    : h.img
+        .attrs({ alt: "", decoding: "async", loading: "lazy", src: url })
+        .class("cthumb");
+};
+
 export const chainChips = (
   h: H,
   scope: LookScope,
   selected: number | null,
-  ownLook: EditValue | undefined
+  ownLook: EditValue | undefined,
+  overlays: readonly OverlaySummaryValue[]
 ) => {
   const { look } = scope;
   const commit = (next: LookValue) => edit(scope.commit(next));
@@ -205,6 +226,7 @@ export const chainChips = (
             .class(
               [
                 "chip",
+                instance.effectId === "overlay" ? "ochip" : "",
                 instance.uid === selected ? "sel" : "",
                 instance.enabled ? "" : "off",
               ]
@@ -235,11 +257,24 @@ export const chainChips = (
                   "aria-pressed",
                   instance.uid === selected ? "true" : "false"
                 )
+                .attr(
+                  "title",
+                  instance.effectId === "overlay"
+                    ? "Change the overlay video and its settings"
+                    : "Change its settings"
+                )
                 .on("click", EditorMessage.ClickedChip({ uid: instance.uid }))
                 .children(
+                  instance.effectId === "overlay" &&
+                    chipThumb(h, instance, overlays),
                   h.span.class("num").children(effectNumber(instance.effectId)),
                   " ",
-                  chipLabel(instance)
+                  chipLabel(instance),
+                  instance.effectId === "overlay" &&
+                    h.span
+                      .class("caret")
+                      .attr("aria-hidden", "true")
+                      .children("▾")
                 ),
               h.button
                 .attr("type", "button")
@@ -347,7 +382,9 @@ const paramRow = (h: H, instance: EffectInstanceValue, param: ParamSpec) => {
         .class("lab")
         .children(
           h.span(param.label),
-          h.span.class("v").children(value.toFixed(decimals(param)))
+          param.type === "select"
+            ? null
+            : h.span.class("v").children(value.toFixed(decimals(param)))
         ),
       control
     );
@@ -437,6 +474,9 @@ const overlayPicker = (
     h.ul
       .attr("aria-label", "Overlay videos")
       .class("olist")
+      .onMount(
+        ChosenInView({ chosen: current }).pipe(Mount.map(() => Component.noop))
+      )
       .children(
         overlays.search.trim() === "" &&
           h.li.key("none").children(
@@ -488,7 +528,9 @@ export const paramsPanel = (
       .attr("aria-label", "Parameters")
       .children(
         h.h2.class("hdr").children("PARAMETERS"),
-        h.p.class("hint").children("SELECT AN EFFECT IN THE CHAIN")
+        h.p
+          .class("hint")
+          .children("CLICK A CHIP TO CHANGE ITS SETTINGS OR OVERLAY VIDEO")
       );
   }
 

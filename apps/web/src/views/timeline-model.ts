@@ -1,6 +1,7 @@
 import {
   clipRefId,
   lookFromSteps,
+  looksOf,
   nextUid,
   ownLookOf,
   planProject,
@@ -282,3 +283,26 @@ export const ownLookEdit = (
     look: Option.isSome(clip.look) ? null : ownLookOf(project),
     timelineClipId: clip.id,
   });
+
+export const addedOverlay = (
+  before: ProjectValue,
+  after: ProjectValue,
+  selectedClip: TimelineClipIdValue | null
+): number | null => {
+  const was = lookScope(before, selectedClip);
+  const now = lookScope(after, selectedClip);
+
+  if (was.own !== now.own) {
+    return null;
+  }
+
+  const known = new Set(
+    looksOf(before).flatMap((look) => look.effects.map((each) => each.uid))
+  );
+
+  return (
+    now.look.effects.find(
+      (instance) => instance.effectId === "overlay" && !known.has(instance.uid)
+    )?.uid ?? null
+  );
+};

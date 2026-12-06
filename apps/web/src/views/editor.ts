@@ -47,6 +47,7 @@ import { settingsPanel } from "./settings.js";
 import { transport } from "./stage-panel.js";
 import {
   DRAG_SLOP_PX,
+  addedOverlay,
   clipStarts,
   dragEdit,
   lookScope,
@@ -413,7 +414,11 @@ export const EditorNoDeps = EditorDef.make({
     CancelledDrag: ($) => $.evolve({ drafts: [], drag: null }),
     ChangedQuality: ($, { quality }) => $.evolve({ quality }),
     ClickedBack: ($) => $.emit(EditorEvents.Closed()),
-    ClickedChip: ($, { uid }) => $.evolve({ selected: uid }),
+    ClickedChip: ($, { uid }) =>
+      $.evolve({
+        overlaySearch: uid === $.model.selected ? $.model.overlaySearch : "",
+        selected: uid,
+      }),
     ClickedClip: ($, { timelineClipId }) =>
       $.evolve({ cutMenu: null, selectedClip: timelineClipId }),
     ClickedCut: ($, { timelineClipId }) =>
@@ -546,9 +551,19 @@ export const EditorNoDeps = EditorDef.make({
     },
     ReceivedStage: ($, { event }) => stageUpdate($.model, event),
     RequestedEdit: ($, { edit }) => {
+      const before = savedOrPending($.model);
       const sent = send($.model, $.props.projectId, edit);
 
-      return $.set(sent.model).run(sent.run);
+      const added =
+        before === undefined
+          ? null
+          : addedOverlay(before, applyEdit(before, edit), $.model.selectedClip);
+
+      return $.set(
+        added === null
+          ? sent.model
+          : { ...sent.model, overlaySearch: "", selected: added }
+      ).run(sent.run);
     },
     SavedEdit: ($, { snapshot }) =>
       $.evolve({
@@ -616,7 +631,7 @@ export const EditorNoDeps = EditorDef.make({
           .children(
             stageView(h, model, project, model.server),
             transport(h, model, filmUs),
-            chainChips(h, scope, model.selected, ownLook),
+            chainChips(h, scope, model.selected, ownLook, overlays.list),
             effectDescription(h, model.hover ?? selectedEffect)
           ),
         h.aside.class("right").children(
