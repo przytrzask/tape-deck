@@ -6,7 +6,12 @@ export { ConfigService } from "./config-service.js";
 
 export { Events } from "./events/events.js";
 
-export { MEDIA_PREFIX, cachePaths } from "./footage/cache-paths.js";
+export {
+  EXPORTS_SEGMENT,
+  EXPORT_WORK_SEGMENT,
+  MEDIA_PREFIX,
+  cachePaths,
+} from "./footage/cache-paths.js";
 
 export type { CachePaths } from "./footage/cache-paths.js";
 
@@ -29,13 +34,20 @@ export {
   applyPreset,
   createProject,
   getProject,
+  moveClip,
   overlaysOf,
+  redo,
   removeClip,
+  setClipLook,
   setEffectParam,
   setLook,
   setSettings,
+  setSound,
   snapshotOf,
+  splitClip,
   toggleEffect,
+  trimClip,
+  undo,
 } from "./handlers/edits.js";
 
 export { listOverlays } from "./handlers/assets.js";
@@ -51,7 +63,7 @@ export type {
 
 export { JobQueue } from "./jobs/job-queue.js";
 
-export type { JobError, JobWork } from "./jobs/job-queue.js";
+export type { JobError, JobReport, JobWork } from "./jobs/job-queue.js";
 
 export { CoreServices } from "./services.js";
 
@@ -74,7 +86,11 @@ export type { VersionsOptions } from "./projects/versions.js";
 
 export { Renderer } from "./render/renderer.js";
 
-export type { StillRequest } from "./render/renderer.js";
+export type {
+  FilmRequest,
+  FilmSource,
+  StillRequest,
+} from "./render/renderer.js";
 
 export {
   listVersions,
@@ -82,4 +98,23 @@ export {
   saveVersion,
 } from "./handlers/versions.js";
 
-export { STILL_EDGE, getStill, stillSize } from "./handlers/render.js";
+export {
+  STILL_EDGE,
+  getStill,
+  listExports,
+  startExport,
+  stillSize,
+} from "./handlers/render.js";
+
+export {
+  COPY_SHARE,
+  RENDER_SHARE,
+  RETRY_EVERY,
+  copyRanges,
+  exportWork,
+  gainOf,
+  listExportFiles,
+  mixSegments,
+} from "./jobs/export.js";
+
+export type { CopyRange } from "./jobs/export.js";

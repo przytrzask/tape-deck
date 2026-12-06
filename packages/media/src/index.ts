@@ -5,6 +5,25 @@ export type { CameraHints } from "./camera.js";
 export { MediaFailed } from "./media-failed.js";
 
 export {
+  exportBitrate,
+  exportCopyArgs,
+  makeExportCopy,
+  seconds,
+} from "./export-copy.js";
+
+export type { ExportCopyRequest } from "./export-copy.js";
+
+export {
+  AUDIO_BITRATE,
+  mixAudio,
+  mixAudioArgs,
+  mixFilter,
+  mixInputs,
+} from "./mix-audio.js";
+
+export type { MixRequest, MixSegment, MixSound } from "./mix-audio.js";
+
+export {
   PREVIEW_EDGE,
   PREVIEW_FPS,
   encodersCommand,
@@ -14,6 +33,9 @@ export {
   preparePreview,
   previewFilter,
   rotationFilters,
+  runFfmpeg,
+  scaleFilter,
+  videoFilter,
 } from "./prepare.js";
 
 export type { PrepareRequest, VideoEncoder } from "./prepare.js";

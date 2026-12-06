@@ -9,9 +9,30 @@ export interface StillRequest {
   readonly width: number;
 }
 
+export interface FilmSource {
+  readonly clipId: string;
+  readonly fps: number;
+  readonly startUs: number;
+  readonly url: string;
+}
+
+export interface FilmRequest {
+  readonly fps: number;
+  readonly frames: number;
+  readonly height: number;
+  readonly output: string;
+  readonly snapshot: ProjectSnapshotValue;
+  readonly sources: readonly FilmSource[];
+  readonly width: number;
+}
+
 export class Renderer extends Context.Service<
   Renderer,
   {
+    readonly film: (
+      request: FilmRequest,
+      onFrames: (done: number) => Effect.Effect<void>
+    ) => Effect.Effect<void, RenderFailed>;
     readonly gpu: Effect.Effect<string, RenderFailed>;
     readonly still: (
       request: StillRequest

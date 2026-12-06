@@ -267,3 +267,20 @@ export { planProject } from "./film.js";
 export { OverlayPreview, OverlaySummary } from "./assets.js";
 
 export type { OverlaySummaryValue } from "./assets.js";
+
+export {
+  AUDIO_RATE,
+  EXPORT_NAME,
+  EXPORT_SIZES,
+  ExportSummary,
+  FILM_CHUNK_PATH,
+  FILM_FRAMES_PATH,
+  exportFileName,
+  exportNumberOf,
+  exportSize,
+  exportedLabel,
+  filmFrames,
+  filmSamples,
+} from "./exports.js";
+
+export type { ExportSummaryValue, FrameSize } from "./exports.js";

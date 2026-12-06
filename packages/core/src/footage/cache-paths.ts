@@ -4,12 +4,20 @@ export const MEDIA_PREFIX = "/media";
 
 export const PREVIEW_FILE = "preview.mp4";
 
+export const EXPORTS_SEGMENT = "exports";
+
+export const EXPORT_WORK_SEGMENT = "export-work";
+
 export const PREVIEW_PART = "preview.part.mp4";
 
 export interface CachePaths {
   readonly clipDir: (trip: string, file: string) => string;
   readonly clipUrl: (trip: string, file: string, name: string) => string;
   readonly clockFile: (trip: string) => string;
+  readonly exportUrl: (projectId: string, name: string) => string;
+  readonly exportWorkDir: (projectId: string) => string;
+  readonly exportWorkUrl: (projectId: string, name: string) => string;
+  readonly exportsDir: (projectId: string) => string;
   readonly mediaRoot: string;
   readonly overlayDir: (assetId: string) => string;
   readonly overlayUrl: (assetId: string, name: string) => string;
@@ -28,6 +36,14 @@ export const cachePaths = (path: Path.Path, dataDir: string): CachePaths => {
     clipUrl: (trip, file, name) =>
       `${MEDIA_PREFIX}/clips/${encodeURIComponent(trip)}/${encodeURIComponent(file)}/${name}`,
     clockFile: (trip) => path.join(dataDir, "trips", `${trip}.json`),
+    exportUrl: (projectId, name) =>
+      `${MEDIA_PREFIX}/${EXPORTS_SEGMENT}/${encodeURIComponent(projectId)}/${encodeURIComponent(name)}`,
+    exportWorkDir: (projectId) =>
+      path.join(mediaRoot, EXPORT_WORK_SEGMENT, projectId),
+    exportWorkUrl: (projectId, name) =>
+      `${MEDIA_PREFIX}/${EXPORT_WORK_SEGMENT}/${encodeURIComponent(projectId)}/${encodeURIComponent(name)}`,
+    exportsDir: (projectId) =>
+      path.join(dataDir, "projects", projectId, EXPORTS_SEGMENT),
     mediaRoot,
     overlayDir: (assetId) =>
       path.join(mediaRoot, "overlays", ...assetId.split("/")),

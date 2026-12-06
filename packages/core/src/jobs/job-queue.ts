@@ -24,9 +24,12 @@ export interface JobError {
   readonly message: string;
 }
 
-export type JobWork = (
-  report: (fraction: number) => Effect.Effect<void>
-) => Effect.Effect<void, JobError>;
+export type JobReport = (
+  fraction: number,
+  note?: string
+) => Effect.Effect<void>;
+
+export type JobWork = (report: JobReport) => Effect.Effect<void, JobError>;
 
 interface Entry {
   readonly cancel: Deferred.Deferred<true>;
@@ -41,7 +44,12 @@ interface Created {
   readonly job: JobValue;
 }
 
-const KINDS: readonly JobKindValue[] = ["prepare", "thumbnails", "overlay"];
+const KINDS: readonly JobKindValue[] = [
+  "prepare",
+  "thumbnails",
+  "overlay",
+  "export",
+];
 
 const KEEP_FINISHED = 200;
 
@@ -162,15 +170,22 @@ export class JobQueue extends Context.Service<
             return;
           }
 
-          const report = (fraction: number) =>
-            change(entry.job.id, (job) =>
-              job.state === "running"
-                ? {
-                    ...job,
-                    progress: Math.min(1, Math.max(job.progress, fraction)),
-                  }
-                : job
-            ).pipe(Effect.asVoid);
+          const report: JobReport = (fraction, note) =>
+            change(entry.job.id, (job) => {
+              if (job.state !== "running") {
+                return job;
+              }
+
+              const next: JobValue = {
+                id: job.id,
+                kind: job.kind,
+                progress: Math.min(1, Math.max(job.progress, fraction)),
+                state: job.state,
+                subject: job.subject,
+              };
+
+              return note === undefined ? next : { ...next, message: note };
+            }).pipe(Effect.asVoid);
 
           const outcome = yield* Effect.raceFirst(
             Effect.exit(entry.work(report)),

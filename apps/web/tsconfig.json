@@ -11,6 +11,8 @@
           "effect/FileSystem",
           "effect/Path",
           "effect/http/FetchHttpClient",
+          "effect/http/HttpClient",
+          "effect/http/HttpClientRequest",
           "effect/reactivity/AsyncResult",
           "effect/rpc/RpcClient",
           "effect/rpc/RpcSerialization",

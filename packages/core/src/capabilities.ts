@@ -27,7 +27,7 @@ import {
   setClockFix,
 } from "./handlers/footage.js";
 import { listProjects } from "./handlers/projects.js";
-import { getStill } from "./handlers/render.js";
+import { getStill, listExports, startExport } from "./handlers/render.js";
 import {
   listVersions,
   restoreVersion,
@@ -64,4 +64,6 @@ export const capabilities = [
   saveVersion,
   restoreVersion,
   getStill,
+  startExport,
+  listExports,
 ] as const;

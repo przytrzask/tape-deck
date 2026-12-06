@@ -26,5 +26,11 @@
       "budget": ["config", ["test"], "testTimeout", "30000"],
       "reason": "Suite test allowance for generated motion cases and vendored source checks."
     }
+  ],
+  "packages/renderer/vitest.config.ts": [
+    {
+      "budget": ["config", ["test"], "testTimeout", "60000"],
+      "reason": "Suite test allowance for starting headless Chromium on the GPU and the export pipeline's ffmpeg subprocesses."
+    }
   ]
 }

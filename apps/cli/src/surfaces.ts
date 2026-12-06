@@ -7,6 +7,7 @@ import {
   AgentEdits,
   Caller,
   CoreServices,
+  EXPORTS_SEGMENT,
   Events,
   MEDIA_PREFIX,
   TapeDeckConfig,
@@ -15,7 +16,7 @@ import {
   cachePaths,
   capabilities,
 } from "@tape-deck/core";
-import { ServerEvent } from "@tape-deck/domain";
+import { EXPORT_NAME, ProjectId, ServerEvent } from "@tape-deck/domain";
 import type { ServerEventValue, StillValue } from "@tape-deck/domain";
 import { PlaywrightRenderer } from "@tape-deck/renderer";
 import { Effect, Layer, Logger, Path, Result, Schema, Stream } from "effect";
@@ -210,11 +211,56 @@ export const mediaRoutes = Layer.unwrap(
   })
 );
 
+export const EXPORTS_PATH = `${MEDIA_PREFIX}/${EXPORTS_SEGMENT}`;
+
+const isProjectId = Schema.is(ProjectId);
+
+export const exportRoutes = Layer.unwrap(
+  Effect.gen(function* exportRoutes() {
+    const { dataDir } = yield* TapeDeckConfig;
+    const path = yield* Path.Path;
+    const paths = cachePaths(path, dataDir);
+
+    return HttpRouter.add(
+      "GET",
+      `${EXPORTS_PATH}/:projectId/:file`,
+      Effect.gen(function* serveExport() {
+        const params = yield* HttpRouter.params;
+        const projectId = params.projectId ?? "";
+        const file = params.file ?? "";
+
+        if (!isProjectId(projectId) || !EXPORT_NAME.test(file)) {
+          return HttpServerResponse.text("Not found", { status: 404 });
+        }
+
+        const request = yield* HttpServerRequest.HttpServerRequest;
+
+        const serve = yield* HttpStaticServer.make({
+          mimeTypes: MEDIA_TYPES,
+          root: paths.exportsDir(projectId),
+        });
+
+        return yield* serve.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            request.modify({ url: `/${encodeURIComponent(file)}` })
+          )
+        );
+      }).pipe(
+        Effect.orElseSucceed(() =>
+          HttpServerResponse.text("Not found", { status: 404 })
+        )
+      )
+    );
+  })
+);
+
 export const routes = Layer.mergeAll(
   apiRoutes,
   rpcRoutes,
   mcpRoutes,
   eventRoutes,
+  exportRoutes,
   mediaRoutes
 );
 

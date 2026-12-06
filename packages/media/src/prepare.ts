@@ -58,7 +58,7 @@ export const rotationFilters = (rotation: RotationValue): readonly string[] => {
   return rotation === 180 ? ["hflip", "vflip"] : [];
 };
 
-const ENCODER_ARGS: Readonly<Record<VideoEncoder, readonly string[]>> = {
+export const ENCODER_ARGS: Readonly<Record<VideoEncoder, readonly string[]>> = {
   h264_videotoolbox: [
     "-c:v",
     "h264_videotoolbox",
@@ -79,15 +79,23 @@ const ENCODER_ARGS: Readonly<Record<VideoEncoder, readonly string[]>> = {
   ],
 };
 
-const scaleFilter = `scale='if(gt(iw,ih),min(${PREVIEW_EDGE},iw),-2)':'if(gt(iw,ih),-2,min(${PREVIEW_EDGE},ih))'`;
+export const scaleFilter = (edge: number) =>
+  `scale='if(gt(iw,ih),min(${edge},iw),-2)':'if(gt(iw,ih),-2,min(${edge},ih))'`;
 
-export const previewFilter = (rotation: RotationValue) =>
+export const videoFilter = (
+  rotation: RotationValue,
+  edge: number,
+  fps: number
+) =>
   [
     ...rotationFilters(rotation),
-    scaleFilter,
-    `fps=${PREVIEW_FPS}`,
+    scaleFilter(edge),
+    `fps=${fps}`,
     "format=yuv420p",
   ].join(",");
+
+export const previewFilter = (rotation: RotationValue) =>
+  videoFilter(rotation, PREVIEW_EDGE, PREVIEW_FPS);
 
 export const prepareArgs = (
   request: PrepareRequest,
@@ -137,20 +145,18 @@ export const prepareArgs = (
   ];
 };
 
-const lastLines = (text: string) =>
+export const lastLines = (text: string) =>
   text.trim().split("\n").slice(-3).join(" | ");
 
-const runOnce = (
-  request: PrepareRequest,
-  encoder: VideoEncoder,
+export const runFfmpeg = (
+  args: readonly string[],
+  durationUs: number,
   onProgress: (fraction: number) => Effect.Effect<void>
 ) =>
-  Effect.gen(function* runFfmpeg() {
+  Effect.gen(function* runFfmpegEffect() {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-    const handle = yield* spawner.spawn(
-      ChildProcess.make("ffmpeg", prepareArgs(request, encoder))
-    );
+    const handle = yield* spawner.spawn(ChildProcess.make("ffmpeg", args));
 
     const [, stderr] = yield* Effect.all(
       [
@@ -159,7 +165,7 @@ const runOnce = (
           Stream.splitLines,
           parseProgress,
           Stream.runForEach((progress) =>
-            onProgress(progressFraction(progress, request.durationUs))
+            onProgress(progressFraction(progress, durationUs))
           )
         ),
         Stream.mkString(Stream.decodeText(handle.stderr)),
@@ -189,9 +195,9 @@ export const preparePreview = Effect.fn("Media.preparePreview")(
     let reason = "no encoder is available";
 
     for (const encoder of attempts) {
-      const { code, stderr } = yield* runOnce(
-        request,
-        encoder,
+      const { code, stderr } = yield* runFfmpeg(
+        prepareArgs(request, encoder),
+        request.durationUs,
         onProgress
       ).pipe(Effect.mapError((cause) => failed(cause.message)));
 

@@ -16,6 +16,7 @@ import { ProjectNotFound } from "./errors/project-not-found.js";
 import { RenderFailed } from "./errors/render-failed.js";
 import { TripNotFound } from "./errors/trip-not-found.js";
 import { VersionNotFound } from "./errors/version-not-found.js";
+import { ExportSummary } from "./exports.js";
 import {
   Camera,
   ClipId,
@@ -349,7 +350,7 @@ export const listOverlaysContract = defineContract("listOverlays", {
 export const listVersionsContract = defineContract("listVersions", {
   annotations: { idempotent: true, readOnly: true },
   description:
-    "List a project's saved versions, newest first. A version is kept when an agent calls saveVersion, when an agent's MCP session ends with edits it did not save, before every restore, and (later) with every export.",
+    "List a project's saved versions, newest first. A version is kept when an agent calls saveVersion, when an agent's MCP session ends with edits it did not save, before every restore, and with every export (`exported vN`).",
   failure: Schema.Union([...projectFailures]),
   input: projectInput({}),
   output: Schema.Array(VersionSummary),
@@ -390,6 +391,23 @@ export const getStillContract = defineContract("getStill", {
   output: Still,
 });
 
+export const startExportContract = defineContract("startExport", {
+  description:
+    "Export the film to an MP4 (H.264 + AAC) on the host, at the project's resolution, aspect and frame rate, from the original footage. Runs as a background `export` job: export copies of the clips (0–20 %), frame-exact render with the looks (20–90 %), clip sound mix (90–100 %). One export runs at a time; another project's export waits in the queue, and asking again for a project that is already exporting returns its job. When the footage folder is not mounted the job waits and retries, with the reason in its `message`. When it is done, the file is listed by listExports and a version `exported vN` is saved. `versionId` exports a saved version instead of the current project. Follow the job with getJob or GET /events; cancelJob stops it and removes its temporary files.",
+  failure: Schema.Union([...projectFailures, VersionNotFound, RenderFailed]),
+  input: projectInput({ versionId: Schema.optionalKey(VersionId) }),
+  output: Job,
+});
+
+export const listExportsContract = defineContract("listExports", {
+  annotations: { idempotent: true, readOnly: true },
+  description:
+    "List a project's finished exports, newest first: the MP4 on the host, its URL under /media/exports/, size, frames and the version saved with it.",
+  failure: Schema.Union([...projectFailures]),
+  input: projectInput({}),
+  output: Schema.Array(ExportSummary),
+});
+
 export const contracts = [
   listProjectsContract,
   listTripsContract,
@@ -420,4 +438,6 @@ export const contracts = [
   saveVersionContract,
   restoreVersionContract,
   getStillContract,
+  startExportContract,
+  listExportsContract,
 ] as const;

@@ -47,6 +47,8 @@ const project = {
 
 const PREPARED = "clips/OLD/clip.MP4/preview.mp4";
 
+const EXPORTED = "laax-test-v2.mp4";
+
 const Fixture = Layer.effect(
   TapeDeckConfig,
   Effect.gen(function* makeFixture() {
@@ -61,6 +63,14 @@ const Fixture = Layer.effect(
       path.join(projectDir, "project.json"),
       JSON.stringify(project)
     );
+    const exported = path.join(projectDir, "exports", EXPORTED);
+
+    yield* fs.makeDirectory(path.dirname(exported), { recursive: true });
+    yield* fs.writeFile(
+      exported,
+      Uint8Array.from({ length: 500 }, (_, index) => (index * 7) % 256)
+    );
+    yield* fs.writeFileString(path.join(projectDir, "notes.json"), "{}");
     yield* fs.makeDirectory(path.dirname(prepared), { recursive: true });
     yield* fs.writeFile(
       prepared,
@@ -378,6 +388,39 @@ describe("tapedeck serve", () => {
       expect(response.headers["content-type"]).toBe("video/mp4");
       expect([...body]).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
     }).pipe(Effect.provide(AppLayer))
+  );
+
+  it.effect(
+    "serves a project's exports under /media/exports with byte ranges, and nothing else from the project folder",
+    () =>
+      Effect.gen(function* servesExports() {
+        const response = yield* HttpClientRequest.get(
+          `/media/exports/laax-test/${EXPORTED}`
+        ).pipe(
+          HttpClientRequest.setHeader("range", "bytes=100-103"),
+          HttpClient.execute
+        );
+
+        const body = new Uint8Array(yield* response.arrayBuffer);
+
+        expect(response.status).toBe(206);
+        expect(response.headers["content-type"]).toBe("video/mp4");
+        expect([...body]).toEqual([700, 707, 714, 721].map((n) => n % 256));
+
+        const refused = yield* Effect.forEach(
+          [
+            "/media/exports/laax-test/notes.json",
+            "/media/exports/laax-test/..%2Fproject.json",
+            "/media/exports/Not_A_Project/laax-test-v2.mp4",
+            "/media/exports/laax-test/laax-test-v9.mp4",
+          ],
+          (url) =>
+            HttpClient.get(url).pipe(Effect.map((answer) => answer.status)),
+          { concurrency: 1 }
+        );
+
+        expect(refused).toEqual([404, 404, 404, 404]);
+      }).pipe(Effect.provide(AppLayer))
   );
 
   it.effect("streams the progress of a prepare job on /events", () =>

@@ -4,16 +4,25 @@ import {
   TapeDeckConfig,
   cachePaths,
 } from "@tape-deck/core";
-import type { StillRequest } from "@tape-deck/core";
-import { ProjectSnapshot, RenderFailed } from "@tape-deck/domain";
+import type { FilmRequest, StillRequest } from "@tape-deck/core";
 import {
+  FILM_CHUNK_PATH,
+  FILM_FRAMES_PATH,
+  ProjectSnapshot,
+  RenderFailed,
+} from "@tape-deck/domain";
+import {
+  Clock,
   Effect,
   FiberSet,
   FileSystem,
   Layer,
   Option,
   Path,
+  Ref,
+  Schedule,
   Schema,
+  Semaphore,
   Stream,
   SynchronizedRef,
 } from "effect";
@@ -26,6 +35,10 @@ export const RENDER_ORIGIN = "http://localhost";
 export const RENDER_PAGE = "render.html";
 
 const STILL_TIMEOUT = "2 minutes";
+
+const FILM_STALL_MS = 180_000;
+
+const STALL_CHECK = "15 seconds";
 
 const LAUNCH_ARGS =
   process.platform === "darwin"
@@ -47,6 +60,8 @@ const CONTENT_TYPES = new Map([
   ["webm", "video/webm"],
 ]);
 
+export const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
+
 const RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/u;
 
 export interface PlaywrightRendererOptions {
@@ -54,6 +69,15 @@ export interface PlaywrightRendererOptions {
 }
 
 const StillAnswer = Schema.Struct({ jpeg: Schema.String });
+
+const FilmAnswer = Schema.Struct({ frames: Schema.Int });
+
+type PostHandler = (
+  url: URL,
+  body: Buffer | null
+) => Effect.Effect<boolean, RenderFailed>;
+
+const noPosts: PostHandler = () => Effect.succeed(false);
 
 const encodeSnapshot = Schema.encodeEffect(Schema.toCodecJson(ProjectSnapshot));
 
@@ -96,7 +120,15 @@ interface ByteRange {
   readonly start: number;
 }
 
-const byteRange = (header: string, size: number): ByteRange | undefined => {
+const capped = (start: number, end: number) => ({
+  end: Math.min(end, start + MAX_ANSWER_BYTES - 1),
+  start,
+});
+
+export const byteRange = (
+  header: string,
+  size: number
+): ByteRange | undefined => {
   const groups = RANGE.exec(header)?.groups;
 
   if (groups === undefined) {
@@ -107,13 +139,13 @@ const byteRange = (header: string, size: number): ByteRange | undefined => {
   const endText = groups.end ?? "";
 
   if (startText === "") {
-    return { end: size - 1, start: Math.max(0, size - Number(endText)) };
+    return capped(Math.max(0, size - Number(endText)), size - 1);
   }
 
-  return {
-    end: endText === "" ? size - 1 : Math.min(size - 1, Number(endText)),
-    start: Number(startText),
-  };
+  return capped(
+    Number(startText),
+    endText === "" ? size - 1 : Math.min(size - 1, Number(endText))
+  );
 };
 
 export const PlaywrightRenderer = {
@@ -173,10 +205,18 @@ export const PlaywrightRenderer = {
             : resolveIn(options.webRoot, decoded.replace(/^\/+/u, ""));
         };
 
-        const serve = (route: Route) =>
+        const serve = (onPost: PostHandler) => (route: Route) =>
           Effect.gen(function* serveRoute() {
             const request = route.request();
             const url = new URL(request.url());
+
+            if (url.origin === RENDER_ORIGIN && request.method() === "POST") {
+              const handled = yield* onPost(url, request.postDataBuffer());
+
+              return yield* handled
+                ? fulfill(route, { status: 204 })
+                : notFound(route);
+            }
 
             const file =
               url.origin === RENDER_ORIGIN ? fileFor(url.pathname) : undefined;
@@ -236,22 +276,41 @@ export const PlaywrightRenderer = {
                 catch: failed("open a page", BROWSER_FIX),
                 try: () => open.newPage(),
               })
+            ),
+            Effect.tap((page) =>
+              Effect.sync(() => {
+                page.on("pageerror", (error) => {
+                  void run(
+                    Effect.logWarning(`Render page error: ${error.message}`)
+                  );
+                });
+                page.on("console", (message) => {
+                  if (message.type() === "error") {
+                    void run(
+                      Effect.logWarning(`Render page: ${message.text()}`)
+                    );
+                  }
+                });
+                page.on("crash", () => {
+                  void run(Effect.logError("The render page crashed"));
+                });
+              })
             )
           ),
           (page) => Effect.promise(() => page.close()).pipe(Effect.ignore)
         );
 
-        const routeAll = (page: Page) =>
+        const routeAll = (page: Page, onPost: PostHandler) =>
           Effect.tryPromise({
             catch: failed("route the render page", PAGE_FIX),
             try: () =>
               // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Playwright hands each intercepted request to this callback; it runs the Effect that answers it
-              page.route("**/*", (route) => run(serve(route))),
+              page.route("**/*", (route) => run(serve(onPost)(route))),
           });
 
-        const loadRenderPage = (page: Page) =>
+        const loadRenderPage = (page: Page, onPost: PostHandler) =>
           Effect.gen(function* loadPage() {
-            yield* routeAll(page);
+            yield* routeAll(page, onPost);
 
             const response = yield* Effect.tryPromise({
               catch: failed("load the render page", PAGE_FIX),
@@ -276,18 +335,24 @@ export const PlaywrightRenderer = {
             });
           });
 
-        const withPage = <A>(
+        const onPage = <A>(
+          onPost: PostHandler,
           use: (page: Page) => Effect.Effect<A, RenderFailed>
         ) =>
           Effect.scoped(
             Effect.gen(function* renderOnPage() {
               const page = yield* openPage;
 
-              yield* loadRenderPage(page);
+              yield* loadRenderPage(page, onPost);
 
               return yield* use(page);
             })
-          ).pipe(
+          );
+
+        const withPage = <A>(
+          use: (page: Page) => Effect.Effect<A, RenderFailed>
+        ) =>
+          onPage(noPosts, use).pipe(
             Effect.timeoutOrElse({
               duration: STILL_TIMEOUT,
               orElse: () =>
@@ -338,7 +403,117 @@ export const PlaywrightRenderer = {
           Effect.catchTag("SchemaError", unreadable("read the GPU"))
         );
 
-        return Renderer.of({ gpu, still });
+        const film = (
+          request: FilmRequest,
+          onFrames: (done: number) => Effect.Effect<void>
+        ) =>
+          Effect.gen(function* renderFilm() {
+            const snapshot = yield* encodeSnapshot(request.snapshot).pipe(
+              Effect.mapError(failed("encode the project", "report this bug."))
+            );
+
+            const payload = JSON.stringify(
+              JSON.stringify({
+                fps: request.fps,
+                frames: request.frames,
+                height: request.height,
+                snapshot,
+                sources: request.sources,
+                width: request.width,
+              })
+            );
+
+            const writeFailed = failed(
+              "write the rendered video",
+              "check that TAPEDECK_DATA_DIR is writable and has free space."
+            );
+
+            const file = yield* fs
+              .open(request.output, { flag: "w" })
+              .pipe(Effect.mapError(writeFailed));
+
+            const lock = yield* Semaphore.make(1);
+            const touched = yield* Ref.make(yield* Clock.currentTimeMillis);
+
+            const touch = Clock.currentTimeMillis.pipe(
+              Effect.flatMap((now) => Ref.set(touched, now))
+            );
+
+            const onPost: PostHandler = (url, body) => {
+              if (url.pathname === FILM_CHUNK_PATH && body !== null) {
+                const at = BigInt(url.searchParams.get("at") ?? "0");
+
+                return lock
+                  .withPermit(
+                    file
+                      .seek(at, "start")
+                      .pipe(Effect.andThen(file.writeAll(new Uint8Array(body))))
+                  )
+                  .pipe(
+                    Effect.mapError(writeFailed),
+                    Effect.andThen(touch),
+                    Effect.as(true)
+                  );
+              }
+
+              if (url.pathname === FILM_FRAMES_PATH) {
+                const done = Number(url.searchParams.get("done") ?? "0");
+
+                return onFrames(done).pipe(
+                  Effect.andThen(touch),
+                  Effect.as(true)
+                );
+              }
+
+              return Effect.succeed(false);
+            };
+
+            const stalled = Effect.gen(function* checkStall() {
+              const now = yield* Clock.currentTimeMillis;
+              const last = yield* Ref.get(touched);
+
+              return yield* now - last > FILM_STALL_MS
+                ? Effect.fail(
+                    failed(
+                      "keep rendering",
+                      "check that the export copies and overlay previews play, then export again."
+                    )(`no frame for ${FILM_STALL_MS / 1000} s`)
+                  )
+                : Effect.void;
+            }).pipe(
+              Effect.repeat(Schedule.spaced(STALL_CHECK)),
+              Effect.andThen(Effect.never)
+            );
+
+            const answer = yield* Effect.raceFirst(
+              onPage(onPost, (page) =>
+                evaluate(
+                  page,
+                  "render the film",
+                  `globalThis.tapeDeckRender.film(${payload})`
+                )
+              ),
+              stalled
+            ).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(FilmAnswer)),
+              Effect.catchTag("SchemaError", unreadable("read the film"))
+            );
+
+            yield* lock
+              .withPermit(file.sync)
+              .pipe(Effect.mapError(writeFailed));
+
+            if (answer.frames !== request.frames) {
+              return yield* failed(
+                "render every frame",
+                "report this bug."
+              )(`${answer.frames} of ${request.frames} frames`);
+            }
+
+            return answer.frames;
+          }).pipe(Effect.scoped);
+
+        return Renderer.of({ film, gpu, still });
       })
     ),
 };

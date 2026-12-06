@@ -13,14 +13,20 @@ import type {
   ProjectValue,
   StillValue,
 } from "@tape-deck/domain";
-import { getStillContract } from "@tape-deck/domain/contracts";
+import {
+  getStillContract,
+  listExportsContract,
+  startExportContract,
+} from "@tape-deck/domain/contracts";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { Base64 } from "effect/encoding";
+import type { ChildProcessSpawner } from "effect/process";
 
 import { Assets } from "../assets/assets.js";
 import { TapeDeckConfig } from "../config.js";
 import { cachePaths } from "../footage/cache-paths.js";
 import { Footage } from "../footage/footage.js";
+import { exportWork, listExportFiles } from "../jobs/export.js";
 import { JobQueue } from "../jobs/job-queue.js";
 import { ProjectStore } from "../projects/project-store.js";
 import { Versions } from "../projects/versions.js";
@@ -171,4 +177,43 @@ export const getStill = implement(
 
       return versionId === undefined ? still : { ...still, versionId };
     })
+);
+
+export const startExport = implement(
+  startExportContract,
+  ({ projectId, versionId }) =>
+    Effect.gen(function* startExportHandler() {
+      const jobs = yield* JobQueue;
+      const project = yield* projectToRender(projectId, versionId);
+
+      if (planProject(project).durationUs <= 0) {
+        return yield* new RenderFailed({
+          message: `Project ${projectId} has no clips on its timeline, so there is nothing to export. Fix: add clips with addClip, then export again.`,
+          step: "plan",
+        });
+      }
+
+      const services = yield* Effect.context<
+        | Assets
+        | ChildProcessSpawner.ChildProcessSpawner
+        | FileSystem.FileSystem
+        | Footage
+        | JobQueue
+        | Path.Path
+        | ProjectStore
+        | Renderer
+        | TapeDeckConfig
+        | Versions
+      >();
+
+      return yield* jobs.submit("export", project.id, (report) =>
+        exportWork(project)(report).pipe(Effect.provideContext(services))
+      );
+    })
+);
+
+export const listExports = implement(listExportsContract, ({ projectId }) =>
+  ProjectStore.use((store) => store.get(projectId)).pipe(
+    Effect.andThen(listExportFiles(projectId))
+  )
 );

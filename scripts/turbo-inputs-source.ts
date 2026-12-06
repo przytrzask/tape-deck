@@ -75,11 +75,15 @@ const parameterizedReadBoundaries = new Map(
     "packages/core/src/projects/versions.ts": temporary(
       "<configured TAPEDECK_DATA_DIR>/**"
     ),
+    "packages/core/src/jobs/export.ts": temporary(
+      "<configured TAPEDECK_DATA_DIR>/**"
+    ),
     "packages/renderer/src/playwright-renderer.ts": [
       ...hashed("apps/web/dist/**"),
       ...temporary("<configured TAPEDECK_DATA_DIR>/**"),
     ],
     "packages/renderer/test/render.gpu.test.ts": temporary(),
+    "packages/renderer/test/export.gpu.test.ts": temporary(),
     "apps/web/test/export-frames.pixel.test.ts": hashed(
       "packages/engine/test/goldens/**"
     ),
@@ -88,6 +92,7 @@ const parameterizedReadBoundaries = new Map(
       "<footage written by scripts/make-fixture-footage.sh>/**"
     ),
     "packages/core/test/footage.test.ts": temporary(),
+    "packages/core/test/export.test.ts": temporary(),
     "packages/media/test/prepare.test.ts": temporary(),
     "packages/media/test/probe.test.ts": temporary(),
     "packages/engine/test/engine.pixel.test.ts": hashed(

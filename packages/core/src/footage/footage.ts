@@ -127,9 +127,16 @@ export class Footage extends Context.Service<
       ClipInfoValue,
       FootageUnavailable | ClipNotFound | ClipUnreadable | DataFolderFailed
     >;
+    readonly encoders: readonly VideoEncoder[];
     readonly media: (
       clipIds: readonly ClipIdValue[]
     ) => Effect.Effect<readonly ClipMediaStateValue[]>;
+    readonly original: (
+      clipId: ClipIdValue
+    ) => Effect.Effect<
+      { readonly info: ClipInfoValue; readonly path: string },
+      FootageUnavailable | ClipNotFound | ClipUnreadable | DataFolderFailed
+    >;
     readonly listClips: (trip: TripIdValue) => Effect.Effect<
       {
         readonly clips: readonly ClipSummaryValue[];
@@ -712,6 +719,14 @@ export class Footage extends Context.Service<
       const clipInfo = (clipId: ClipIdValue) =>
         findClip(clipId).pipe(Effect.map((found) => found.info));
 
+      const original = (clipId: ClipIdValue) =>
+        findClip(clipId).pipe(
+          Effect.map((found) => ({
+            info: found.info,
+            path: path.join(found.folder, found.info.file),
+          }))
+        );
+
       const tripMedia = (trip: TripIdValue, files: readonly string[]) =>
         Effect.gen(function* tripMediaEffect() {
           const cached = yield* readCachedIndex(trip);
@@ -794,7 +809,9 @@ export class Footage extends Context.Service<
 
       return Footage.of({
         clipInfo,
+        encoders,
         media,
+        original,
         listClips,
         listTrips,
         prepare,

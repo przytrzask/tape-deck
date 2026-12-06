@@ -7,7 +7,7 @@ import {
 import type { FilmPlan, Segment } from "@tape-deck/domain";
 import { EFFECTS_BY_ID, ghostDepth, ghostWindowStart } from "@tape-deck/engine";
 import type { FrameSource } from "@tape-deck/engine";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option } from "effect";
 import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from "mediabunny";
 import type { Source, VideoSample } from "mediabunny";
 
@@ -15,8 +15,12 @@ import { FramesFailed } from "./frames-failed.js";
 
 export const DECODE_FPS = 30;
 
+const SEEK_AHEAD_FRAMES = 60;
+
 export interface MediaUrl {
+  readonly fps?: number;
   readonly key: string;
+  readonly startUs?: number;
   readonly url: string;
 }
 
@@ -27,9 +31,20 @@ export interface FrameRequest {
 }
 
 interface Track {
+  cursor: AsyncGenerator<VideoSample, void, unknown> | undefined;
   readonly durationUs: number;
+  readonly fps: number;
+  readonly frames: Map<number, VideoFrame>;
   readonly input: Input;
+  last: { readonly frame: VideoFrame; readonly index: number } | undefined;
+  nextIndex: number;
   readonly sink: VideoSampleSink;
+  readonly startUs: number;
+}
+
+interface Layout {
+  readonly fps: number;
+  readonly startUs: number;
 }
 
 export interface ExportFramesOptions {
@@ -38,8 +53,8 @@ export interface ExportFramesOptions {
   readonly sources: readonly MediaUrl[];
 }
 
-export const sampleSeconds = (us: number) =>
-  (frameIndexAt(DECODE_FPS, us) + 0.5) / DECODE_FPS;
+export const sampleSeconds = (us: number, fps = DECODE_FPS) =>
+  (frameIndexAt(fps, us) + 0.5) / fps;
 
 const wrap = (us: number, durationUs: number) =>
   durationUs > 0 ? ((us % durationUs) + durationUs) % durationUs : us;
@@ -50,17 +65,109 @@ const paramOf = (
   fallback: number
 ) => params[key] ?? fallback;
 
-const frameKey = (url: string, seconds: number) => `${url}|${seconds}`;
+const indexIn = (request: FrameRequest, track: Track) => {
+  const local =
+    request.kind === "overlay"
+      ? wrap(request.us, track.durationUs)
+      : request.us - track.startUs;
+
+  return frameIndexAt(track.fps, Math.max(0, local));
+};
+
+const coveredFrames = (sample: VideoSample, fps: number) => {
+  const length = sample.duration > 0 ? sample.duration : 1 / fps;
+  const first = Math.max(0, Math.ceil(sample.timestamp * fps - 0.5 - 1e-6));
+  const end = Math.ceil((sample.timestamp + length) * fps - 0.5 - 1e-6);
+
+  return { end: Math.max(end, first + 1), first };
+};
+
+const keepSample = (
+  track: Track,
+  sample: VideoSample,
+  want: ReadonlySet<number>
+) => {
+  const covered = coveredFrames(sample, track.fps);
+
+  if (covered.end > track.nextIndex) {
+    const frame = sample.toVideoFrame();
+
+    for (let index = covered.first; index < covered.end; index += 1) {
+      if (want.has(index) && !track.frames.has(index)) {
+        track.frames.set(index, frame.clone());
+      }
+    }
+
+    track.last?.frame.close();
+    track.last = { frame, index: covered.end - 1 };
+    track.nextIndex = covered.end;
+  }
+
+  sample.close();
+};
+
+const holdLast = (track: Track, wanted: readonly number[]) => {
+  const { last } = track;
+
+  if (last !== undefined) {
+    for (const index of wanted) {
+      if (index > last.index && !track.frames.has(index)) {
+        track.frames.set(index, last.frame.clone());
+      }
+    }
+  }
+};
+
+const cursorFor = (track: Track, first: number) => {
+  if (
+    track.cursor === undefined ||
+    first < track.nextIndex ||
+    first - track.nextIndex > SEEK_AHEAD_FRAMES
+  ) {
+    void track.cursor?.return();
+    track.cursor = track.sink.samples((first + 0.5) / track.fps);
+    track.nextIndex = first;
+  }
+
+  return track.cursor;
+};
+
+const pull = (track: Track, wanted: readonly number[], url: string) =>
+  Effect.gen(function* pullFrames() {
+    const first = wanted[0] ?? 0;
+    const lastWanted = wanted.at(-1) ?? first;
+    const want = new Set(wanted);
+    const cursor = cursorFor(track, first);
+    let ended = false;
+
+    while (!ended && track.nextIndex <= lastWanted) {
+      const step = yield* Effect.tryPromise({
+        catch: (cause) =>
+          new FramesFailed({
+            message: `Could not decode ${url}: ${String(cause)}`,
+            url,
+          }),
+        try: () => cursor.next(),
+      });
+
+      if (step.done === true) {
+        ended = true;
+      } else {
+        keepSample(track, step.value, want);
+      }
+    }
+
+    holdLast(track, wanted);
+  });
 
 export class ExportFrames implements FrameSource {
-  readonly #frames = new Map<string, VideoFrame>();
+  readonly #layouts = new Map<string, Layout>();
   readonly #missed = new Map<string, FrameRequest>();
   readonly #open: (url: string) => Source;
   readonly #overlayUrls: ReadonlyMap<string, string>;
   readonly #plan: FilmPlan;
   readonly #sourceUrls: ReadonlyMap<string, string>;
   readonly #tracks = new Map<string, Track>();
-  readonly #durations = new Map<string, number>();
 
   constructor(plan: FilmPlan, options: ExportFramesOptions) {
     this.#plan = plan;
@@ -71,6 +178,13 @@ export class ExportFrames implements FrameSource {
     this.#overlayUrls = new Map(
       options.overlays.map((entry) => [entry.key, entry.url])
     );
+
+    for (const entry of [...options.sources, ...options.overlays]) {
+      this.#layouts.set(entry.url, {
+        fps: entry.fps ?? DECODE_FPS,
+        startUs: entry.startUs ?? 0,
+      });
+    }
   }
 
   get missed(): readonly FrameRequest[] {
@@ -150,60 +264,43 @@ export class ExportFrames implements FrameSource {
   }
 
   prepare(tUs: number) {
-    this.#missed.clear();
+    return Effect.gen({ self: this }, function* prepareFrames() {
+      this.#missed.clear();
 
-    return this.load(this.needs(tUs));
+      const requests = this.needs(tUs);
+      const byUrl = yield* this.#indexes(requests);
+
+      for (const [url, track] of this.#tracks) {
+        const keep = byUrl.get(url) ?? new Set<number>();
+
+        for (const [index, frame] of track.frames) {
+          if (!keep.has(index)) {
+            frame.close();
+            track.frames.delete(index);
+          }
+        }
+      }
+
+      yield* this.#decode(byUrl);
+    });
   }
 
   load(requests: readonly FrameRequest[]) {
     return Effect.gen({ self: this }, function* loadFrames() {
-      const byUrl = new Map<string, Set<number>>();
-
-      for (const request of requests) {
-        const track = yield* this.#track(request.url);
-
-        const us =
-          request.kind === "overlay"
-            ? wrap(request.us, track.durationUs)
-            : request.us;
-
-        const seconds = sampleSeconds(us);
-
-        if (!this.#frames.has(frameKey(request.url, seconds))) {
-          const times = byUrl.get(request.url) ?? new Set<number>();
-          times.add(seconds);
-          byUrl.set(request.url, times);
-        }
-      }
-
-      for (const [url, times] of byUrl) {
-        const track = yield* this.#track(url);
-        const ordered = [...times].toSorted((a, b) => a - b);
-
-        const samples = yield* Stream.fromAsyncIterable(
-          track.sink.samplesAtTimestamps(ordered),
-          (cause) =>
-            new FramesFailed({
-              message: `Could not decode ${url}: ${String(cause)}`,
-              url,
-            })
-        ).pipe(Stream.runCollect);
-
-        this.#keep(url, ordered, samples);
-      }
-
+      yield* this.#decode(yield* this.#indexes(requests));
       this.#missed.clear();
     });
   }
 
   release() {
-    for (const frame of this.#frames.values()) {
-      frame.close();
-    }
-
-    this.#frames.clear();
-
     for (const track of this.#tracks.values()) {
+      for (const frame of track.frames.values()) {
+        frame.close();
+      }
+
+      track.frames.clear();
+      track.last?.frame.close();
+      void track.cursor?.return();
       track.input.dispose();
     }
 
@@ -217,14 +314,9 @@ export class ExportFrames implements FrameSource {
   overlay(asset: string, overlayUs: number) {
     const url = this.#overlayUrls.get(asset);
 
-    const durationUs = url === undefined ? undefined : this.#durations.get(url);
-
     return url === undefined
       ? undefined
-      : this.#lookup(
-          { kind: "overlay", url, us: overlayUs },
-          durationUs === undefined ? undefined : wrap(overlayUs, durationUs)
-        );
+      : this.#lookup({ kind: "overlay", url, us: overlayUs });
   }
 
   source(segment: Segment, sourceUs: number) {
@@ -232,14 +324,32 @@ export class ExportFrames implements FrameSource {
 
     return url === undefined
       ? undefined
-      : this.#lookup({ kind: "source", url, us: sourceUs }, sourceUs);
+      : this.#lookup({ kind: "source", url, us: sourceUs });
   }
 
-  #lookup(request: FrameRequest, us: number | undefined) {
+  #indexes(requests: readonly FrameRequest[]) {
+    return Effect.gen({ self: this }, function* indexesOf() {
+      const byUrl = new Map<string, Set<number>>();
+
+      for (const request of requests) {
+        const track = yield* this.#track(request.url);
+        const indexes = byUrl.get(request.url) ?? new Set<number>();
+
+        indexes.add(indexIn(request, track));
+        byUrl.set(request.url, indexes);
+      }
+
+      return byUrl;
+    });
+  }
+
+  #lookup(request: FrameRequest) {
+    const track = this.#tracks.get(request.url);
+
     const frame =
-      us === undefined
+      track === undefined
         ? undefined
-        : this.#frames.get(frameKey(request.url, sampleSeconds(us)));
+        : track.frames.get(indexIn(request, track));
 
     if (frame === undefined) {
       this.#missed.set(`${request.kind}|${request.url}|${request.us}`, request);
@@ -248,19 +358,23 @@ export class ExportFrames implements FrameSource {
     return frame;
   }
 
-  #keep(
-    url: string,
-    ordered: readonly number[],
-    samples: Iterable<VideoSample | null>
-  ) {
-    for (const [index, sample] of [...samples].entries()) {
-      const seconds = ordered[index];
+  #decode(byUrl: ReadonlyMap<string, ReadonlySet<number>>) {
+    return Effect.forEach(
+      [...byUrl],
+      ([url, indexes]) =>
+        Effect.gen({ self: this }, function* decodeTrack() {
+          const track = yield* this.#track(url);
 
-      if (sample !== null && seconds !== undefined) {
-        this.#frames.set(frameKey(url, seconds), sample.toVideoFrame());
-        sample.close();
-      }
-    }
+          const wanted = [...indexes]
+            .filter((index) => !track.frames.has(index))
+            .toSorted((a, b) => a - b);
+
+          if (wanted.length > 0) {
+            yield* pull(track, wanted, url);
+          }
+        }),
+      { concurrency: 1, discard: true }
+    );
   }
 
   #track(url: string) {
@@ -296,14 +410,24 @@ export class ExportFrames implements FrameSource {
         try: () => video.computeDuration(),
       });
 
+      const layout = this.#layouts.get(url) ?? {
+        fps: DECODE_FPS,
+        startUs: 0,
+      };
+
       const track: Track = {
+        cursor: undefined,
         durationUs: Math.round(seconds * 1_000_000),
+        fps: layout.fps,
+        frames: new Map(),
         input,
+        last: undefined,
+        nextIndex: 0,
         sink: new VideoSampleSink(video),
+        startUs: layout.startUs,
       };
 
       this.#tracks.set(url, track);
-      this.#durations.set(url, track.durationUs);
 
       return track;
     });

@@ -92,6 +92,10 @@ export class Versions extends Context.Service<
       projectId: string,
       label: string
     ) => Effect.Effect<VersionSummaryValue, ProjectStoreError>;
+    readonly saveSnapshot: (
+      project: ProjectValue,
+      label: string
+    ) => Effect.Effect<VersionSummaryValue, ProjectStoreError>;
   }
 >()("@tape-deck/core/Versions") {
   static readonly layerWith = (options: VersionsOptions) =>
@@ -313,7 +317,14 @@ export class Versions extends Context.Service<
           )
         );
 
-        return Versions.of({ closeSession, get, list, restore, save });
+        return Versions.of({
+          closeSession,
+          get,
+          list,
+          restore,
+          save,
+          saveSnapshot: write,
+        });
       })
     );
 
