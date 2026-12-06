@@ -215,11 +215,11 @@ const film = (json: string) =>
       codec: "avc",
       keyFrameInterval: 2,
       latencyMode: "quality",
-      quality: new Quality(
-        Math.round(
+      quality: new Quality({
+        bitrate: Math.round(
           request.width * request.height * request.fps * BITS_PER_PIXEL
-        )
-      ),
+        ),
+      }),
     });
 
     output.addVideoTrack(video, { frameRate: request.fps });

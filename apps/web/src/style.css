@@ -688,3 +688,39 @@ button.on {
   grid-row: 1 / span 2;
   padding: 3px 8px;
 }
+
+.export-job {
+  padding: 0 14px 6px;
+}
+
+.export-job .hint,
+.export-job .alert {
+  margin: 0;
+  padding: 4px 0;
+}
+
+.export-bar {
+  height: 4px;
+  background: var(--line);
+}
+
+.export-fill {
+  display: block;
+  height: 100%;
+  background: var(--hi);
+  transition: width 0.3s linear;
+}
+
+.export-fill.failed,
+.export-fill.cancelled {
+  background: var(--rec);
+}
+
+.exports a {
+  color: var(--hi);
+  text-decoration: none;
+}
+
+.exports a:hover {
+  text-decoration: underline;
+}

@@ -31,6 +31,7 @@ import {
   savedOrPending,
 } from "./editor-state.js";
 import type { EditorModelValue } from "./editor-state.js";
+import { ExportPanel } from "./export-panel.js";
 import { FootagePanel } from "./footage-panel.js";
 import {
   chainChips,
@@ -496,6 +497,7 @@ export const EditorNoDeps = EditorDef.make({
           paramsPanel(h, scope, model.selected, overlays),
           project !== undefined &&
             settingsPanel(h, project, model.selectedClip),
+          ExportPanel(h, { props: { projectId: h.props.projectId } }),
           VersionsPanel(h, {
             onEmit: {
               Restore: ({ versionId }) =>
