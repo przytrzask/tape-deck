@@ -29,7 +29,7 @@ tag_camera() {
     rotate=(-display_rotation:v:0 "$rotation")
   fi
   ffmpeg -v error -y ${rotate[@]+"${rotate[@]}"} -i "$input" -map 0 -c copy -fflags +bitexact \
-    -metadata title="$encoder" -metadata creation_time="$created" -f mp4 "$target"
+    -metadata title="$encoder" -metadata creation_time="$created" -timecode 20:45:57:05 -f mp4 "$target"
   perl -0777 -pi -e 's/\xa9nam/\xa9too/g' "$target"
 }
 

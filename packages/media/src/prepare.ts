@@ -126,6 +126,8 @@ export const prepareArgs = (
     "-map",
     "0:a:0?",
     ...codec,
+    "-write_tmcd",
+    "0",
     "-movflags",
     "+faststart",
     ...PROGRESS_ARGS,

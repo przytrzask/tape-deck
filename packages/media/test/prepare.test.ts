@@ -190,42 +190,58 @@ const Fixture = FixtureFootage.layer.pipe(
 layer(Fixture, { excludeTestServices: true })(
   "real ffmpeg on the fixture trip",
   (fixture) => {
-    fixture.effect("turns a −90° clip upright and leaves no rotation tag", () =>
-      Effect.gen(function* turnsUpright() {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { trip } = yield* FixtureFootage;
-        const out = yield* fs.makeTempDirectoryScoped();
-        const output = path.join(out, "preview.mp4");
+    fixture.effect(
+      "turns a −90° clip upright and keeps only picture and sound",
+      () =>
+        Effect.gen(function* turnsUpright() {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { trip } = yield* FixtureFootage;
+          const out = yield* fs.makeTempDirectoryScoped();
+          const output = path.join(out, "preview.mp4");
 
-        yield* preparePreview(
-          {
-            durationUs: 1_000_000,
-            input: path.join(trip, "DJI_20260115170814_0004_D.MP4"),
-            mode: "encode",
-            output,
-            rotation: -90,
-          },
-          ["libx264"],
-          () => Effect.void
-        );
+          yield* preparePreview(
+            {
+              durationUs: 1_000_000,
+              input: path.join(trip, "DJI_20260115170814_0004_D.MP4"),
+              mode: "encode",
+              output,
+              rotation: -90,
+            },
+            ["libx264"],
+            () => Effect.void
+          );
 
-        const info = yield* probe(output, "preview.mp4", {
-          lrf: null,
-          modifiedUs: 0,
-        });
+          const info = yield* probe(output, "preview.mp4", {
+            lrf: null,
+            modifiedUs: 0,
+          });
 
-        expect({
-          height: info.height,
-          rotation: info.rotation,
-          width: info.width,
-        }).toEqual({
-          height: 180,
-          rotation: 0,
-          width: 320,
-        });
-        expect(info.hasAudio).toBe(true);
-      })
+          expect({
+            height: info.height,
+            rotation: info.rotation,
+            width: info.width,
+          }).toEqual({
+            height: 180,
+            rotation: 0,
+            width: 320,
+          });
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+          const streams = yield* spawner.string(
+            ChildProcess.make("ffprobe", [
+              "-v",
+              "error",
+              "-show_entries",
+              "stream=codec_type",
+              "-of",
+              "csv=p=0",
+              output,
+            ])
+          );
+
+          expect(streams.trim().split("\n")).toEqual(["video", "audio"]);
+        })
     );
 
     fixture.effect(

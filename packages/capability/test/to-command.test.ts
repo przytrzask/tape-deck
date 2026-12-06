@@ -1,6 +1,15 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, Layer, Option, Queue, Schema, Terminal } from "effect";
+import {
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+  Terminal,
+} from "effect";
 import { CliOutput, Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 
@@ -33,6 +42,19 @@ const reservedYesContract = defineContract("reservedYes", {
 
 const reservedYes = implement(reservedYesContract, ({ yes }) =>
   Effect.succeed(yes)
+);
+
+const datedContract = defineContract("dated", {
+  description: "A capability with a JSON field that holds a date",
+  failure: Schema.Never,
+  input: Schema.Struct({
+    fix: Schema.Struct({ at: Schema.DateTimeUtc }),
+  }),
+  output: Schema.String,
+});
+
+const dated = implement(datedContract, ({ fix }) =>
+  Effect.succeed(DateTime.formatIso(fix.at))
 );
 
 const optionalKeyContract = defineContract("optionalKey", {
@@ -120,6 +142,18 @@ describe("toCommand", () => {
           mode: "slow",
           tags: ["a", "b"],
         });
+      })
+    );
+  });
+
+  it.layer(TestLayer)("JSON fields use the JSON codec", (test) => {
+    test.effect("decodes a date inside a JSON flag from its ISO string", () =>
+      Effect.gen(function* decodesDate() {
+        yield* run(toCommand(dated), [
+          "--fix",
+          '{"at":"2026-01-20T09:00:00Z"}',
+        ]);
+        expect(JSON.parse(yield* lastLine)).toBe("2026-01-20T09:00:00.000Z");
       })
     );
   });

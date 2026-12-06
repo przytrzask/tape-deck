@@ -93,11 +93,14 @@ const describe = (field: PlainSchema): FieldSpec => {
   return { description, kind, literals: [], optional };
 };
 
+const jsonCodec = (field: PlainSchema) =>
+  Schema.fromJsonString(Schema.toCodecJson(field));
+
 const jsonFlag = (name: string, field: PlainSchema) =>
   Flag.String(name).pipe(
     // SAFETY: a JSON-string flag decoded by the field's own schema. `withSchema` wants a codec with the CLI environment as its services; a plain field schema needs none, which `never` satisfies.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a plain field schema needs no CLI services, which never satisfies.
-    Flag.withSchema(Schema.fromJsonString(field) as never),
+    Flag.withSchema(jsonCodec(field) as never),
     Flag.withMetavar("JSON")
   );
 
@@ -130,7 +133,7 @@ const schemaArgument = (name: string, field: PlainSchema, metavar: string) =>
   Argument.String(name).pipe(
     // SAFETY: the string argument is decoded by its field schema, which has no CLI services.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `PlainSchema` has no requirements, so the CLI environment satisfies the codec.
-    Argument.withSchema(Schema.fromJsonString(field) as never),
+    Argument.withSchema(jsonCodec(field) as never),
     Argument.withMetavar(metavar)
   );
 

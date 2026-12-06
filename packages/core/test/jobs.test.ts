@@ -240,8 +240,11 @@ describe("JobQueue", () => {
           plan.map(({ kind, subject }) => `${kind}/${subject}`)
         );
 
-        expect(new Set(submitted.map((job) => job.id)).size).toBe(
-          distinct.size
+        expect([...new Set(submitted.map((job) => job.id))].toSorted()).toEqual(
+          Array.from(
+            { length: distinct.size },
+            (_, index) => `job-${index + 1}`
+          ).toSorted()
         );
         expect(finished.every((job) => job.state === "done")).toBe(true);
         expect((yield* Ref.get(peak)).prepare).toBeLessThanOrEqual(1);

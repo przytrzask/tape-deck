@@ -36,6 +36,11 @@ interface Entry {
   readonly work: JobWork;
 }
 
+interface Created {
+  readonly fresh: boolean;
+  readonly job: JobValue;
+}
+
 const KINDS: readonly JobKindValue[] = ["prepare", "thumbnails"];
 
 const KEEP_FINISHED = 200;
@@ -225,33 +230,47 @@ export class JobQueue extends Context.Service<
         Effect.gen(function* submitJob() {
           const cancel = yield* Deferred.make<true>();
           const finished = yield* Deferred.make<JobValue>();
-          const order = yield* Ref.updateAndGet(counter, (value) => value + 1);
 
-          const created = yield* SynchronizedRef.modify(entries, (all) => {
-            const existing = [...all.values()].find(
-              (entry) =>
-                entry.job.kind === kind &&
-                entry.job.subject === subject &&
-                isActive(entry.job.state)
-            );
+          const created = yield* SynchronizedRef.modifyEffect(
+            entries,
+            (all): Effect.Effect<readonly [Created, Map<JobIdValue, Entry>]> =>
+              Effect.gen(function* createJob() {
+                const existing = [...all.values()].find(
+                  (entry) =>
+                    entry.job.kind === kind &&
+                    entry.job.subject === subject &&
+                    isActive(entry.job.state)
+                );
 
-            if (existing !== undefined) {
-              return [{ fresh: false, job: existing.job }, all];
-            }
+                if (existing !== undefined) {
+                  return [{ fresh: false, job: existing.job }, all];
+                }
 
-            const job: JobValue = {
-              id: JobId.make(`job-${order}`),
-              kind,
-              progress: 0,
-              state: "queued",
-              subject,
-            };
+                const order = yield* Ref.updateAndGet(
+                  counter,
+                  (value) => value + 1
+                );
 
-            return [
-              { fresh: true, job },
-              new Map(all).set(job.id, { cancel, finished, job, order, work }),
-            ];
-          });
+                const job: JobValue = {
+                  id: JobId.make(`job-${order}`),
+                  kind,
+                  progress: 0,
+                  state: "queued",
+                  subject,
+                };
+
+                return [
+                  { fresh: true, job },
+                  new Map(all).set(job.id, {
+                    cancel,
+                    finished,
+                    job,
+                    order,
+                    work,
+                  }),
+                ] as const;
+              })
+          );
 
           if (created.fresh) {
             yield* events.publish(JobProgress.make({ job: created.job }));

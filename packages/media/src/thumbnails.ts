@@ -40,6 +40,8 @@ export const thumbnailCommand = ({
     `scale='if(gt(iw,ih),${THUMBNAIL_EDGE},-2)':'if(gt(iw,ih),-2,${THUMBNAIL_EDGE})'`,
     "-q:v",
     "4",
+    "-update",
+    "1",
     output,
   ]);
 
