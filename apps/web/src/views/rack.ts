@@ -32,7 +32,28 @@ type H = Html.H<EditorMessageValue>;
 export interface OverlayChoices {
   readonly list: readonly OverlaySummaryValue[];
   readonly note: string | null;
+  readonly search: string;
 }
+
+export const overlayMatches = (
+  overlay: OverlaySummaryValue,
+  search: string
+) => {
+  const haystack = [
+    overlay.folder,
+    overlay.name,
+    overlay.blend,
+    overlay.transparent ? "alpha transparent" : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  return search
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .every((word) => haystack.includes(word));
+};
 
 const decodeAsset = Schema.decodeUnknownOption(AssetId);
 
@@ -332,6 +353,23 @@ const paramRow = (h: H, instance: EffectInstanceValue, param: ParamSpec) => {
     );
 };
 
+const overlayThumb = (h: H, overlay: OverlaySummaryValue | undefined) =>
+  overlay?.thumbnailUrl === undefined
+    ? h.span.class("othumb empty").attr("aria-hidden", "true")
+    : h.img
+        .attrs({
+          alt: "",
+          decoding: "async",
+          loading: "lazy",
+          src: overlay.thumbnailUrl,
+        })
+        .class("othumb");
+
+const overlayTags = (overlay: OverlaySummaryValue) =>
+  [overlay.folder, overlay.blend, overlay.transparent ? "ALPHA" : ""]
+    .filter((part) => part !== "")
+    .join(" · ");
+
 const overlayPicker = (
   h: H,
   scope: LookScope,
@@ -340,30 +378,98 @@ const overlayPicker = (
 ) => {
   const id = `overlay-${instance.uid}`;
   const current = Option.getOrElse(instance.overlay, () => "");
+  const chosen = overlays.list.find((overlay) => overlay.id === current);
 
-  return h.div.class("param").children(
+  const shown = overlays.list.filter((overlay) =>
+    overlayMatches(overlay, overlays.search)
+  );
+
+  const pick = (overlay: OverlaySummaryValue | null) =>
+    edit(
+      scope.commit(
+        overlay === null
+          ? setInstanceOverlay(scope.look, instance.uid, Option.none())
+          : setInstanceOverlay(
+              scope.look,
+              instance.uid,
+              decodeAsset(overlay.id),
+              overlay.blend
+            )
+      )
+    );
+
+  if (overlays.note !== null) {
+    return h.div
+      .class("param")
+      .children(
+        h.span.class("lab").children(h.span("SOURCE")),
+        h.p.class("hint").attr("role", "status").children(overlays.note)
+      );
+  }
+
+  return h.div.class("param osource").children(
     h.label.attr("for", id).class("lab").children(h.span("SOURCE")),
-    overlays.note === null
-      ? h.select
-          .attr("id", id)
-          .value(current)
-          .on("change", ({ value }) =>
-            edit(
-              scope.commit(
-                setInstanceOverlay(scope.look, instance.uid, decodeAsset(value))
+    h.div
+      .class("ocurrent")
+      .children(
+        overlayThumb(h, chosen),
+        h.span.children(
+          h.span
+            .class("oname")
+            .children(current === "" ? "NO VIDEO" : assetName(current)),
+          chosen === undefined
+            ? null
+            : h.span.class("otags").children(overlayTags(chosen))
+        )
+      ),
+    h.input
+      .attrs({
+        autocomplete: "off",
+        id,
+        placeholder: `SEARCH ${overlays.list.length} VIDEOS`,
+        type: "search",
+      })
+      .class("filter")
+      .value(overlays.search)
+      .on("input", ({ value }) =>
+        EditorMessage.UpdatedOverlaySearch({ text: value })
+      ),
+    h.ul
+      .attr("aria-label", "Overlay videos")
+      .class("olist")
+      .children(
+        overlays.search.trim() === "" &&
+          h.li.key("none").children(
+            h.button
+              .attr("type", "button")
+              .attr("aria-pressed", current === "" ? "true" : "false")
+              .class(current === "" ? "oitem on" : "oitem")
+              .on("click", pick(null))
+              .children(
+                h.span.class("othumb empty").attr("aria-hidden", "true"),
+                h.span.children(h.span.class("oname").children("NO VIDEO"))
               )
-            )
+          ),
+        shown.map((overlay) =>
+          h.li.key(overlay.id).children(
+            h.button
+              .attr("type", "button")
+              .attr("aria-pressed", overlay.id === current ? "true" : "false")
+              .attr("title", overlay.id)
+              .class(overlay.id === current ? "oitem on" : "oitem")
+              .on("click", pick(overlay))
+              .children(
+                overlayThumb(h, overlay),
+                h.span.children(
+                  h.span.class("oname").children(overlay.name),
+                  h.span.class("otags").children(overlayTags(overlay))
+                )
+              )
           )
-          .children(
-            h.option.attr("value", "").children("NO VIDEO"),
-            overlays.list.map((overlay) =>
-              h.option
-                .key(overlay.id)
-                .attr("value", overlay.id)
-                .children(`${overlay.folder} · ${overlay.name}`)
-            )
-          )
-      : h.p.class("hint").attr("role", "status").children(overlays.note)
+        ),
+        shown.length === 0 &&
+          h.li.key("nothing").class("hint").children("NO VIDEO MATCHES")
+      )
   );
 };
 

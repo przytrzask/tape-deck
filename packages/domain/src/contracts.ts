@@ -219,7 +219,7 @@ export const setLookContract = defineContract("setLook", {
 
 export const toggleEffectContract = defineContract("toggleEffect", {
   description:
-    "Click an effect in the rack: an effect already in the film's look is removed, one not in it is added with default params. `overlay` (OVERLAY LAYER) always adds another layer, playing the `overlay` asset if given.",
+    "Click an effect in the rack: an effect already in the film's look is removed, one not in it is added with default params. `overlay` (OVERLAY LAYER) always adds another layer, playing the `overlay` asset if given, with the blend mode its file name suggests (`_HardLight`, `_Multiply`, `_Overlay`, `_Lighten`, `_Alpha_Normal`; SCREEN without a hint).",
   failure: lookEditFailure,
   input: projectInput({
     effectId: EffectId,
@@ -363,7 +363,7 @@ export const redoContract = defineContract("redo", {
 export const listOverlaysContract = defineContract("listOverlays", {
   annotations: { idempotent: true, readOnly: true },
   description:
-    "List the overlay videos in the asset folder, sorted by path, with each one's preview state. Use an id as the `overlay` of an OVERLAY LAYER. Fails with AssetsUnavailable when TAPEDECK_ASSETS_DIR is missing or not mounted.",
+    "List the overlay videos in the asset folder, sorted by path, each byte-identical copy once, with each one's preview state, suggested blend mode, transparency and thumbnail. Use an id as the `overlay` of an OVERLAY LAYER and its `blend` as the layer's `mode`. Missing thumbnails start a `thumbnails` job. Fails with AssetsUnavailable when TAPEDECK_ASSETS_DIR is missing or not mounted.",
   failure: Schema.Union([AssetsUnavailable, DataFolderFailed]),
   input: Schema.Struct({}),
   output: Schema.Array(OverlaySummary),

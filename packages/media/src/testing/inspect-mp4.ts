@@ -352,3 +352,76 @@ export const makeColorClip = (target: string, clip: ColorClip) =>
     "mp4",
     target,
   ]);
+
+export interface AlphaClip {
+  readonly color: string;
+  readonly fps: number;
+  readonly height: number;
+  readonly opaqueShare: number;
+  readonly seconds: number;
+  readonly width: number;
+}
+
+export const makeAlphaClip = (target: string, clip: AlphaClip) =>
+  run("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `color=c=${clip.color}:s=${clip.width}x${clip.height}:r=${clip.fps}:d=${clip.seconds}`,
+    "-vf",
+    `format=yuva444p10le,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lt(X,W*${clip.opaqueShare}),1023,0)'`,
+    "-c:v",
+    "prores_ks",
+    "-profile:v",
+    "4444",
+    "-pix_fmt",
+    "yuva444p10le",
+    "-f",
+    "mov",
+    target,
+  ]);
+
+export interface Region {
+  readonly frame: number;
+  readonly height: number;
+  readonly width: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+export const regionColor = (file: string, region: Region) =>
+  bytes("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    file,
+    "-vf",
+    `select=eq(n\\,${region.frame}),crop=${region.width}:${region.height}:${region.x}:${region.y},scale=1:1:flags=area,format=rgb24`,
+    "-frames:v",
+    "1",
+    "-f",
+    "rawvideo",
+    "-",
+  ]).pipe(
+    Effect.map((rgb) => [rgb[0] ?? 0, rgb[1] ?? 0, rgb[2] ?? 0] as const)
+  );
+
+export const regionAlpha = (file: string, region: Region) =>
+  bytes("ffmpeg", [
+    "-v",
+    "error",
+    "-c:v",
+    "libvpx-vp9",
+    "-i",
+    file,
+    "-vf",
+    `select=eq(n\\,${region.frame}),alphaextract,crop=${region.width}:${region.height}:${region.x}:${region.y},scale=1:1:flags=area,format=gray`,
+    "-frames:v",
+    "1",
+    "-f",
+    "rawvideo",
+    "-",
+  ]).pipe(Effect.map((gray) => gray[0] ?? 0));

@@ -1,6 +1,10 @@
 import { frameTimeUs, lookFromSteps, planFilm } from "@tape-deck/domain";
 import type { LookStep, Segment } from "@tape-deck/domain";
-import { createEngine, createTestFrames } from "@tape-deck/engine";
+import {
+  createEngine,
+  createTestFrames,
+  isTransparentFixture,
+} from "@tape-deck/engine";
 import { FIXTURE, readCanvas } from "@tape-deck/engine/testing/page";
 import { Effect, Option } from "effect";
 import {
@@ -10,6 +14,7 @@ import {
   Mp4OutputFormat,
   Output,
   Quality,
+  WebMOutputFormat,
 } from "mediabunny";
 
 import { ExportFrames } from "../../src/features/render/export-frames.ts";
@@ -64,7 +69,8 @@ const promise = <A>(attempt: () => Promise<A>) =>
 
 const encodeClip = (
   length: number,
-  paint: (frame: number) => TexImageSource | undefined
+  paint: (frame: number) => TexImageSource | undefined,
+  transparent = false
 ) =>
   Effect.gen(function* encodeFixtureClip() {
     const canvas = new OffscreenCanvas(
@@ -74,10 +80,15 @@ const encodeClip = (
 
     const context = canvas.getContext("2d");
     const target = new BufferTarget();
-    const output = new Output({ format: new Mp4OutputFormat(), target });
+
+    const output = new Output({
+      format: transparent ? new WebMOutputFormat() : new Mp4OutputFormat(),
+      target,
+    });
 
     const source = new CanvasSource(canvas, {
-      codec: "avc",
+      alpha: transparent ? "keep" : "discard",
+      codec: transparent ? "vp9" : "avc",
       keyFrameInterval: 2,
       quality: new Quality(FIXTURE_BITRATE),
     });
@@ -131,8 +142,10 @@ const overlayUrl = (asset: string) => `fixture-overlay://${asset}`;
 const overlayClip = (asset: string) =>
   clipFor(
     overlayUrl(asset),
-    encodeClip(OVERLAY_FRAMES, (frame) =>
-      testFrames.overlay(asset, frameTimeUs(FIXTURE.fps, frame))
+    encodeClip(
+      OVERLAY_FRAMES,
+      (frame) => testFrames.overlay(asset, frameTimeUs(FIXTURE.fps, frame)),
+      isTransparentFixture(asset)
     )
   );
 

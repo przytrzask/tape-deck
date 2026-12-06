@@ -63,6 +63,7 @@ export const EditorMessage = UiSchema.TaggedEnum({
   SavedEdit: { snapshot: ProjectSnapshot },
   ScrubbedTo: { atUs: Schema.Finite },
   UpdatedFilter: { text: Schema.String },
+  UpdatedOverlaySearch: { text: Schema.String },
 });
 
 export type EditorMessageValue = typeof EditorMessage.Type;
@@ -83,6 +84,8 @@ export const EditorModel = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   filter: Schema.String,
   hover: Schema.NullOr(EffectId),
+  overlaySearch: Schema.String,
+  overlaySerial: Schema.Int,
   pending: Schema.Array(Edit),
   playheadUs: Schema.Finite,
   playing: Schema.Boolean,
@@ -106,6 +109,8 @@ export const initialEditor: EditorModelValue = {
   error: null,
   filter: "",
   hover: null,
+  overlaySearch: "",
+  overlaySerial: 0,
   pending: [],
   playheadUs: 0,
   playing: false,

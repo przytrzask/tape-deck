@@ -8,10 +8,12 @@ import {
   createProject,
   listExports,
   listVersions,
+  setEffectParam,
   setMusic,
   setSound,
   setTransition,
   startExport,
+  toggleEffect,
   trimClip,
 } from "@tape-deck/core";
 import { AssetId, Micros, ProjectId, clipIdOf } from "@tape-deck/domain";
@@ -21,9 +23,11 @@ import {
   frameLumas,
   inspectMp4,
   loudestUs,
+  makeAlphaClip,
   makeColorClip,
   makeFlashClip,
   makeToneFile,
+  regionColor,
   soundLevels,
 } from "@tape-deck/media/testing";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
@@ -50,6 +54,10 @@ const WHITE_FILE = "white.mp4";
 
 const MUSIC = "Music/01_Band_Long_Song.wav";
 
+const PERFORATION = "Film Perforations/16mm_Perf50D_Alpha_Normal.mov";
+
+const OPAQUE_SHARE = 0.25;
+
 const host = Layer.unwrap(
   Effect.gen(function* makeHost() {
     const fs = yield* FileSystem.FileSystem;
@@ -58,6 +66,16 @@ const host = Layer.unwrap(
     const dataDir = yield* fs.makeTempDirectoryScoped();
     const assetsDir = yield* fs.makeTempDirectoryScoped();
     const flashTrip = path.join(root, FLASH_TRIP);
+
+    yield* fs.makeDirectory(path.join(assetsDir, "Film Perforations"));
+    yield* makeAlphaClip(path.join(assetsDir, PERFORATION), {
+      color: "magenta",
+      fps: 24,
+      height: 360,
+      opaqueShare: OPAQUE_SHARE,
+      seconds: 2,
+      width: 640,
+    });
 
     yield* fs.makeDirectory(path.join(assetsDir, "Music"));
     yield* makeToneFile(path.join(assetsDir, MUSIC), {
@@ -268,6 +286,74 @@ describe.skipIf(!GPU_TESTS)("@gpu export with transitions and music", () => {
         expect(lumas[2 * FPS + 4]).toBeGreaterThan(200);
         expect(levels[10] ?? 0).toBeGreaterThan(0.25);
         expect(levels.at(-1) ?? 1).toBeLessThan(0.02);
+      }).pipe(Effect.scoped, Effect.provide(host))
+  );
+});
+
+const PERFORATED_ID = ProjectId.make("perforated-film");
+
+describe.skipIf(!GPU_TESTS)("@gpu export with a transparent overlay", () => {
+  it.effect(
+    "a VP9-alpha perforation covers the footage only where it is opaque; the rest of the frame shows the clip",
+    () =>
+      Effect.gen(function* exportsPerforation() {
+        yield* createProject.handler({ id: PERFORATED_ID, name: "Perforated" });
+        yield* addClip.handler({
+          clipId: clipIdOf(FLASH_TRIP, WHITE_FILE),
+          projectId: PERFORATED_ID,
+        });
+
+        const layered = yield* toggleEffect.handler({
+          effectId: "overlay",
+          overlay: AssetId.make(PERFORATION),
+          projectId: PERFORATED_ID,
+        });
+
+        const [layer] = layered.project.look.effects;
+
+        expect(layer?.params.mode).toBe(6);
+
+        yield* setEffectParam.handler({
+          key: "opacity",
+          projectId: PERFORATED_ID,
+          uid: layer?.uid ?? 0,
+          value: 1,
+        });
+
+        const job = yield* startExport.handler({ projectId: PERFORATED_ID });
+        const finished = yield* JobQueue.use((jobs) => jobs.await(job.id));
+
+        expect(finished.message).toBeUndefined();
+        expect(finished.state).toBe("done");
+
+        const [exported] = yield* listExports.handler({
+          projectId: PERFORATED_ID,
+        });
+
+        const file = exported?.file ?? "";
+        const facts = yield* inspectMp4(file);
+        const { height, width } = facts.video;
+
+        const band = (from: number, to: number) =>
+          regionColor(file, {
+            frame: 15,
+            height: Math.round(height * 0.8),
+            width: Math.round(width * (to - from)),
+            x: Math.round(width * from),
+            y: Math.round(height * 0.1),
+          });
+
+        const covered = yield* band(0.03, OPAQUE_SHARE - 0.03);
+        const edge = yield* band(OPAQUE_SHARE + 0.02, OPAQUE_SHARE + 0.06);
+        const open = yield* band(0.4, 0.95);
+
+        expect(covered[0]).toBeGreaterThan(200);
+        expect(covered[1]).toBeLessThan(60);
+        expect(covered[2]).toBeGreaterThan(200);
+
+        for (const channel of [...edge, ...open]) {
+          expect(channel).toBeGreaterThan(225);
+        }
       }).pipe(Effect.scoped, Effect.provide(host))
   );
 });

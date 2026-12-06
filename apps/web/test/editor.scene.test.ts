@@ -1,5 +1,6 @@
 import { describe, it } from "@effect/vitest";
 import {
+  AssetId,
   ClipId,
   ProjectId,
   Revision,
@@ -7,10 +8,15 @@ import {
   addClip,
   createProject,
   planProject,
+  setInstanceOverlay,
   toggleEffect,
 } from "@tape-deck/domain";
-import type { ProjectSnapshotValue, ProjectValue } from "@tape-deck/domain";
-import { Effect, Result } from "effect";
+import type {
+  OverlaySummaryValue,
+  ProjectSnapshotValue,
+  ProjectValue,
+} from "@tape-deck/domain";
+import { Effect, Option, Result } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
@@ -90,7 +96,98 @@ const opened = Effect.gen(function* openEditor() {
     .mounted(TrackWidth, 1000);
 });
 
+const PERFORATION = AssetId.make(
+  "EZCO-DirtyLetterboxes2-HD/Film Perforations/16mm_Perf50D_Alpha_Normal.mov"
+);
+
+const OVERLAY_LIST: readonly OverlaySummaryValue[] = [
+  {
+    blend: "HARD LIGHT",
+    folder: "EZCO-8mmGrain/16x9",
+    id: AssetId.make("EZCO-8mmGrain/16x9/8mmGrain_16x9_HardLight.mp4"),
+    name: "8mmGrain_16x9_HardLight.mp4",
+    preview: "none",
+    thumbnailUrl:
+      "/media/overlays/EZCO-8mmGrain/16x9/8mmGrain_16x9_HardLight.mp4/thumb.jpg",
+    transparent: false,
+  },
+  {
+    blend: "NORMAL",
+    folder: "EZCO-DirtyLetterboxes2-HD/Film Perforations",
+    id: PERFORATION,
+    name: "16mm_Perf50D_Alpha_Normal.mov",
+    preview: "none",
+    transparent: true,
+  },
+  {
+    blend: "SCREEN",
+    folder: "Film Burns",
+    id: AssetId.make("Film Burns/Burn05.mov"),
+    name: "Burn05.mov",
+    preview: "ready",
+    previewUrl: "/media/overlays/Film%20Burns/Burn05.mov/overlay.mp4",
+    transparent: false,
+  },
+];
+
+const overlayList = HtmlLocator.role("list", { name: "Overlay videos" });
+
+const overlayButtons = Locator.inside(overlayList, HtmlLocator.role("button"));
+
+const perforationButton = Locator.inside(
+  overlayList,
+  HtmlLocator.role("button", { name: /16mm_Perf50D_Alpha_Normal/u })
+);
+
 describe("Editor", () => {
+  it.effect(
+    "the overlay SOURCE list searches the videos, and picking one sets it with its suggested blend mode",
+    () =>
+      Effect.gen(function* picksOverlay() {
+        const layered = toggleEffect(withClip, { effectId: "overlay" });
+
+        const s = yield* HtmlScene.make(EditorNoDeps, { projectId });
+
+        const picked = {
+          ...layered,
+          look: setInstanceOverlay(
+            layered.look,
+            1,
+            Option.some(PERFORATION),
+            "NORMAL"
+          ),
+        };
+
+        s.loaded("music", [])
+          .loaded("overlays", OVERLAY_LIST)
+          .resolve(LoadProject, snapshotOf(layered))
+          .expectMount(stageOf(layered))
+          .mounted(TrackWidth, 1000)
+          .click(
+            Locator.inside(
+              chips,
+              HtmlLocator.role("button", {
+                name: /^011 OVERLAY LAYER · NO VIDEO/u,
+              })
+            )
+          )
+          .expect(overlayButtons)
+          .toHaveCount(4)
+          .type(HtmlLocator.label("SOURCE"), "perf alpha")
+          .expect(overlayButtons)
+          .toHaveCount(1)
+          .click(perforationButton)
+          .resolve(
+            sendCommand(projectId, Edits.SetLook.make({ look: picked.look })),
+            snapshotOf({ ...picked, revision: Revision.make(3) })
+          )
+          .expect(perforationButton)
+          .toHaveAttribute("aria-pressed", "true")
+          .expect(HtmlLocator.role("combobox", { name: /^BLEND/u }))
+          .toHaveValue("6");
+      })
+  );
+
   it.effect(
     "clicking 001 VHS TAPE twice leaves no chip, and the row highlight follows the look",
     () =>

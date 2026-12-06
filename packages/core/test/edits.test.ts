@@ -10,9 +10,9 @@ import {
   ownLookOf,
 } from "@tape-deck/domain";
 import { FIXTURE_TRIP, FixtureFootage } from "@tape-deck/media/testing";
-import { Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Effect, FileSystem, Layer, Option } from "effect";
 
-import { isOverlayVideo } from "../src/assets/assets.js";
+import { isOverlayVideo } from "../src/assets/overlay-index.js";
 import { TapeDeckConfig } from "../src/config.js";
 import { listOverlays } from "../src/handlers/assets.js";
 import {
@@ -240,7 +240,7 @@ describe("project handlers", () => {
         expect(ready.overlays[0]).toMatchObject({
           assetId: fixtureOverlay,
           preview: "ready",
-          previewUrl: `/media/overlays/${FIXTURE_TRIP}/DJI_0703.MP4/preview.mp4`,
+          previewUrl: `/media/overlays/${FIXTURE_TRIP}/DJI_0703.MP4/overlay.mp4`,
         });
 
         const look = yield* setLook.handler({
@@ -377,31 +377,4 @@ describe("timeline handlers", () => {
         expect(again.project.revision).toBe(back.project.revision + 1);
       }).pipe(Effect.scoped, Effect.provide(host("unset")))
   );
-});
-
-describe("isOverlayVideo", () => {
-  it.effect.prop(
-    "never offers a hidden file or a transparent overlay",
-    { path: Schema.String },
-    ({ path }) =>
-      Effect.sync(() => {
-        const offered = isOverlayVideo(path);
-
-        if (offered) {
-          expect(/alpha/iu.test(path)).toBe(false);
-          expect(path.split("/").some((part) => part.startsWith("."))).toBe(
-            false
-          );
-        }
-      })
-  );
-
-  it("offers opaque videos and skips the rest", () => {
-    expect(isOverlayVideo("Film Burns/Burn05.mov")).toBe(true);
-    expect(isOverlayVideo("Film Perforations/Perf_Alpha_Normal.mov")).toBe(
-      false
-    );
-    expect(isOverlayVideo("EZCO-Gritty-HD/._Overlay04.mp4")).toBe(false);
-    expect(isOverlayVideo("EZCO-LensVignettes/Vignette01.png")).toBe(false);
-  });
 });

@@ -173,6 +173,47 @@ const paintOverlay = (
   return new ImageData(data, width, height);
 };
 
+const TRANSPARENT_ASSET = /alpha/iu;
+
+export const isTransparentFixture = (asset: string) =>
+  TRANSPARENT_ASSET.test(asset);
+
+const sprocketAlpha = (x: number, y: number, frame: number, size: number) => {
+  const pitch = size * 1.6;
+  const along = (((y + frame * size * 0.2) % pitch) + pitch) % pitch;
+
+  return x > size * 0.25 && x < size * 0.75 && along < size ? 0 : 255;
+};
+
+const paintPerforation = (width: number, height: number, frame: number) => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  const band = Math.round(width * 0.14);
+  const edge = Math.max(2, Math.round(width * 0.04));
+  const size = band * 0.6;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+      const inner = Math.min(x, width - 1 - x);
+      let alpha = 0;
+
+      if (inner < band) {
+        alpha = sprocketAlpha(inner, y, frame, size);
+      } else if (inner < band + edge) {
+        alpha = 128;
+      }
+
+      const film = alpha > 0;
+      data[at] = film ? 28 : 255;
+      data[at + 1] = film ? 18 : 0;
+      data[at + 2] = film ? 12 : 255;
+      data[at + 3] = alpha;
+    }
+  }
+
+  return new ImageData(data, width, height);
+};
+
 export const createTestFrames = (options: TestFramesOptions) => {
   const overlayFrames = options.overlayFrames ?? 60;
   const sources = new FrameRing<ImageData>(96);
@@ -210,12 +251,9 @@ export const createTestFrames = (options: TestFramesOptions) => {
         return cached;
       }
 
-      const painted = paintOverlay(
-        options.width,
-        options.height,
-        frame,
-        assetSeed(asset)
-      );
+      const painted = isTransparentFixture(asset)
+        ? paintPerforation(options.width, options.height, frame)
+        : paintOverlay(options.width, options.height, frame, assetSeed(asset));
 
       ring.put(frame, painted);
 

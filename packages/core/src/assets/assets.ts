@@ -4,6 +4,7 @@ import {
   AssetsUnavailable,
   DataFolderFailed,
   Micros,
+  blendHint,
   isInstrumental,
   musicTitle,
 } from "@tape-deck/domain";
@@ -16,13 +17,19 @@ import type {
 import {
   MUSIC_PREVIEW_FILE,
   MUSIC_PREVIEW_PART,
+  OVERLAY_INFO_FILE,
+  OVERLAY_THUMBNAIL_FILE,
+  OverlayInfo,
   listEncoders,
+  makeOverlayCopy,
+  makeOverlayThumbnail,
+  overlayCopyFile,
+  overlayCopyPart,
   prepareMusicPreview,
-  preparePreview,
-  probe,
   probeAudio,
+  probeOverlay,
 } from "@tape-deck/media";
-import type { VideoEncoder } from "@tape-deck/media";
+import type { OverlayInfoValue, VideoEncoder } from "@tape-deck/media";
 import {
   Clock,
   Context,
@@ -32,20 +39,33 @@ import {
   Option,
   Path,
   Ref,
+  Schema,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { TapeDeckConfig } from "../config.js";
-import {
-  PREVIEW_FILE,
-  PREVIEW_PART,
-  cachePaths,
-} from "../footage/cache-paths.js";
+import { cachePaths } from "../footage/cache-paths.js";
 import { JobQueue } from "../jobs/job-queue.js";
+import {
+  SAMPLE_BYTES,
+  contentKey,
+  duplicateIds,
+  isOverlayVideo,
+  samplePoints,
+  sizeTwins,
+} from "./overlay-index.js";
 
-const VIDEO = /\.(?:mp4|mov|m4v)$/iu;
+export { isOverlayVideo } from "./overlay-index.js";
 
-const TRANSPARENT = /alpha/iu;
+export const OVERLAY_THUMBNAILS_SUBJECT = "overlays";
+
+const NAMED_TRANSPARENT = /alpha/iu;
+
+const decodeInfo = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OverlayInfo)
+);
+
+const encodeInfo = Schema.encodeEffect(Schema.fromJsonString(OverlayInfo));
 
 const AUDIO = /\.(?:wav|mp3|m4a|aac|aif|aiff|flac)$/iu;
 
@@ -66,9 +86,6 @@ const visiblePath = (relative: string) =>
   relative
     .split("/")
     .every((segment) => segment !== "" && !segment.startsWith("."));
-
-export const isOverlayVideo = (relative: string) =>
-  VIDEO.test(relative) && !TRANSPARENT.test(relative) && visiblePath(relative);
 
 export const isMusicFile = (relative: string) =>
   AUDIO.test(relative) &&
@@ -153,8 +170,14 @@ export class Assets extends Context.Service<
       const paths = cachePaths(path, dataDir);
 
       const scanned = yield* Ref.make(
-        Option.none<{ readonly at: number; readonly ids: readonly string[] }>()
+        Option.none<{
+          readonly at: number;
+          readonly hidden: ReadonlySet<string>;
+          readonly ids: readonly string[];
+        }>()
       );
+
+      const contentKeys = yield* Ref.make(new Map<string, string>());
 
       const durations = yield* Ref.make(new Map<string, number>());
 
@@ -204,13 +227,82 @@ export class Assets extends Context.Service<
         return folder;
       });
 
-      const scan = Effect.gen(function* scanEffect() {
+      const sampleKey = (file: string, size: number) =>
+        Effect.scoped(
+          Effect.gen(function* sampleKeyEffect() {
+            const handle = yield* fs.open(file, { flag: "r" });
+
+            const samples = yield* Effect.forEach(samplePoints(size), (at) =>
+              handle
+                .seek(BigInt(at), "start")
+                .pipe(
+                  Effect.andThen(handle.readAlloc(SAMPLE_BYTES)),
+                  Effect.map(Option.getOrElse(() => new Uint8Array()))
+                )
+            );
+
+            return contentKey(size, samples);
+          })
+        );
+
+      const duplicatesIn = (root: string, overlays: readonly string[]) =>
+        Effect.gen(function* duplicatesInEffect() {
+          const sized = yield* Effect.forEach(
+            overlays,
+            (id) =>
+              fs.stat(path.join(root, ...id.split("/"))).pipe(
+                Effect.map((info) =>
+                  Option.some({ id, size: Number(info.size) })
+                ),
+                Effect.orElseSucceed(() =>
+                  Option.none<{ readonly id: string; readonly size: number }>()
+                )
+              ),
+            { concurrency: 16 }
+          );
+
+          const videos = sized.flatMap(Option.toArray);
+          const twins = new Set(sizeTwins(videos));
+
+          const keyed = yield* Effect.forEach(
+            videos.filter((video) => twins.has(video.id)),
+            (video) =>
+              Effect.gen(function* keyOf() {
+                const memo = `${video.id}|${video.size}`;
+                const known = (yield* Ref.get(contentKeys)).get(memo);
+
+                if (known !== undefined) {
+                  return Option.some({ id: video.id, key: known });
+                }
+
+                const key = yield* sampleKey(
+                  path.join(root, ...video.id.split("/")),
+                  video.size
+                ).pipe(Effect.option);
+
+                if (Option.isSome(key)) {
+                  yield* Ref.update(contentKeys, (keys) =>
+                    new Map(keys).set(memo, key.value)
+                  );
+                }
+
+                return key.pipe(
+                  Option.map((value) => ({ id: video.id, key: value }))
+                );
+              }),
+            { concurrency: 4 }
+          );
+
+          return duplicateIds(keyed.flatMap(Option.toArray));
+        });
+
+      const scanIndex = Effect.gen(function* scanEffect() {
         const root = yield* assetsRoot;
         const now = yield* Clock.currentTimeMillis;
         const last = yield* Ref.get(scanned);
 
         if (Option.isSome(last) && now - last.value.at < RESCAN_MS) {
-          return last.value.ids;
+          return last.value;
         }
 
         const entries = yield* fs.readDirectory(root, { recursive: true }).pipe(
@@ -228,24 +320,104 @@ export class Assets extends Context.Service<
           .filter((entry) => isOverlayVideo(entry) || isMusicFile(entry))
           .toSorted((left, right) => left.localeCompare(right));
 
-        yield* Ref.set(scanned, Option.some({ at: now, ids }));
+        const hidden = yield* duplicatesIn(root, ids.filter(isOverlayVideo));
+        const fresh = { at: now, hidden, ids };
 
-        return ids;
+        yield* Ref.set(scanned, Option.some(fresh));
+
+        return fresh;
       });
 
-      const previewReady = (assetId: string) =>
+      const scan = scanIndex.pipe(Effect.map((found) => found.ids));
+
+      const exists = (file: string) =>
+        fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+
+      const readyCopy = (assetId: string) =>
+        Effect.gen(function* readyCopyEffect() {
+          for (const alpha of [true, false]) {
+            const name = overlayCopyFile(alpha);
+
+            if (yield* exists(path.join(paths.overlayDir(assetId), name))) {
+              return Option.some(name);
+            }
+          }
+
+          return Option.none<string>();
+        });
+
+      const savedInfo = (assetId: string) =>
         fs
-          .exists(path.join(paths.overlayDir(assetId), PREVIEW_FILE))
-          .pipe(Effect.orElseSucceed(() => false));
+          .readFileString(
+            path.join(paths.overlayDir(assetId), OVERLAY_INFO_FILE)
+          )
+          .pipe(Effect.flatMap(decodeInfo), Effect.option);
+
+      const saveInfo = (assetId: string, info: OverlayInfoValue) =>
+        Effect.gen(function* saveInfoEffect() {
+          const dir = paths.overlayDir(assetId);
+
+          yield* fs
+            .makeDirectory(dir, { recursive: true })
+            .pipe(Effect.mapError(dataFailed(dir, "create")));
+
+          const text = yield* encodeInfo(info).pipe(Effect.orDie);
+
+          yield* fs
+            .writeFileString(path.join(dir, OVERLAY_INFO_FILE), text)
+            .pipe(Effect.mapError(dataFailed(dir, "write")));
+        });
+
+      const originalOf = (root: string, assetId: string) =>
+        path.join(root, ...assetId.split("/"));
+
+      const infoOf = (root: string, assetId: string) =>
+        Effect.gen(function* infoOfEffect() {
+          const saved = yield* savedInfo(assetId);
+
+          if (Option.isSome(saved)) {
+            return saved.value;
+          }
+
+          const info = yield* probeOverlay(originalOf(root, assetId)).pipe(
+            withSpawner
+          );
+
+          yield* saveInfo(assetId, info);
+
+          return info;
+        });
+
+      const thumbnailFor = (root: string, assetId: string) =>
+        Effect.gen(function* thumbnailForEffect() {
+          const output = path.join(
+            paths.overlayDir(assetId),
+            OVERLAY_THUMBNAIL_FILE
+          );
+
+          if (yield* exists(output)) {
+            return;
+          }
+
+          const info = yield* infoOf(root, assetId);
+
+          yield* makeOverlayThumbnail({
+            info,
+            input: originalOf(root, assetId),
+            output,
+          }).pipe(withSpawner);
+        });
 
       const previewOf = (assetId: AssetIdValue) =>
         Effect.gen(
           function* previewOfEffect(): Effect.fn.Return<OverlayPreviewValue> {
-            if (yield* previewReady(assetId)) {
+            const copy = yield* readyCopy(assetId);
+
+            if (Option.isSome(copy)) {
               return {
                 assetId,
                 preview: "ready" as const,
-                previewUrl: paths.overlayUrl(assetId, PREVIEW_FILE),
+                previewUrl: paths.overlayUrl(assetId, copy.value),
               };
             }
 
@@ -271,30 +443,89 @@ export class Assets extends Context.Service<
       const overlayPreviews = (assetIds: readonly AssetIdValue[]) =>
         Effect.forEach([...new Set(assetIds)], previewOf, { concurrency: 8 });
 
-      const listOverlays = Effect.gen(function* listOverlaysEffect() {
-        const ids = yield* overlayIds;
-
-        return yield* Effect.forEach(
-          ids,
-          (id) =>
-            previewOf(AssetId.make(id)).pipe(
-              Effect.map((preview): OverlaySummaryValue => {
-                const parts = id.split("/");
-
-                const summary: OverlaySummaryValue = {
-                  folder: parts.slice(0, -1).join("/"),
-                  id: preview.assetId,
-                  name: parts.at(-1) ?? id,
-                  preview: preview.preview,
-                };
-
-                return preview.previewUrl === undefined
-                  ? summary
-                  : { ...summary, previewUrl: preview.previewUrl };
-              })
-            ),
-          { concurrency: 8 }
+      const makeThumbnails = (root: string, ids: readonly string[]) =>
+        jobs.submit("thumbnails", OVERLAY_THUMBNAILS_SUBJECT, (report) =>
+          Effect.forEach(
+            ids.entries(),
+            ([index, id]) =>
+              thumbnailFor(root, id).pipe(
+                Effect.tapError((cause) =>
+                  Effect.logWarning(
+                    `No thumbnail for the overlay ${id}: ${cause.message}`
+                  )
+                ),
+                Effect.ignore,
+                Effect.andThen(report((index + 1) / ids.length))
+              ),
+            { discard: true }
+          )
         );
+
+      const summaryOf = (id: string) =>
+        Effect.gen(
+          function* summaryOfEffect(): Effect.fn.Return<OverlaySummaryValue> {
+            const preview = yield* previewOf(AssetId.make(id));
+            const info = yield* savedInfo(id);
+            const parts = id.split("/");
+
+            const transparent = Option.match(info, {
+              onNone: () => NAMED_TRANSPARENT.test(id),
+              onSome: (known) => known.alpha,
+            });
+
+            const thumbnail = yield* exists(
+              path.join(paths.overlayDir(id), OVERLAY_THUMBNAIL_FILE)
+            );
+
+            const summary: OverlaySummaryValue = {
+              blend: transparent ? "NORMAL" : blendHint(id),
+              folder: parts.slice(0, -1).join("/"),
+              id: preview.assetId,
+              name: parts.at(-1) ?? id,
+              preview: preview.preview,
+              transparent,
+            };
+
+            const previewed =
+              preview.previewUrl === undefined
+                ? summary
+                : { ...summary, previewUrl: preview.previewUrl };
+
+            return thumbnail
+              ? {
+                  ...previewed,
+                  thumbnailUrl: paths.overlayUrl(id, OVERLAY_THUMBNAIL_FILE),
+                }
+              : previewed;
+          }
+        );
+
+      const listOverlays = Effect.gen(function* listOverlaysEffect() {
+        const root = yield* assetsRoot;
+        const found = yield* scanIndex;
+
+        const ids = found.ids.filter(
+          (id) => isOverlayVideo(id) && !found.hidden.has(id)
+        );
+
+        const summaries = yield* Effect.forEach(ids, summaryOf, {
+          concurrency: 8,
+        });
+
+        const missing = summaries
+          .filter((summary) => summary.thumbnailUrl === undefined)
+          .map((summary) => summary.id);
+
+        const running = yield* jobs.active(
+          "thumbnails",
+          OVERLAY_THUMBNAILS_SUBJECT
+        );
+
+        if (missing.length > 0 && Option.isNone(running)) {
+          yield* makeThumbnails(root, missing);
+        }
+
+        return summaries;
       });
 
       const check = (assetIds: readonly AssetIdValue[]) =>
@@ -330,30 +561,25 @@ export class Assets extends Context.Service<
             return yield* notFound(assetId, root);
           }
 
-          const input = path.join(root, ...assetId.split("/"));
+          const input = originalOf(root, assetId);
           const dir = paths.overlayDir(assetId);
 
           const job = yield* jobs.submit("overlay", assetId, (report) =>
             Effect.gen(function* overlayJob() {
-              const part = path.join(dir, PREVIEW_PART);
+              const info = yield* infoOf(root, assetId);
+              const part = path.join(dir, overlayCopyPart(info.alpha));
 
-              yield* fs
-                .makeDirectory(dir, { recursive: true })
-                .pipe(Effect.mapError(dataFailed(dir, "create")));
+              yield* thumbnailFor(root, assetId).pipe(
+                Effect.tapError((cause) =>
+                  Effect.logWarning(
+                    `No thumbnail for the overlay ${assetId}: ${cause.message}`
+                  )
+                ),
+                Effect.ignore
+              );
 
-              const info = yield* probe(input, assetId, {
-                lrf: null,
-                modifiedUs: 0,
-              }).pipe(withSpawner);
-
-              yield* preparePreview(
-                {
-                  durationUs: info.durationUs,
-                  input,
-                  mode: "encode",
-                  output: part,
-                  rotation: 0,
-                },
+              yield* makeOverlayCopy(
+                { info, input, output: part },
                 encoders,
                 report
               ).pipe(
@@ -364,7 +590,7 @@ export class Assets extends Context.Service<
               );
 
               yield* fs
-                .rename(part, path.join(dir, PREVIEW_FILE))
+                .rename(part, path.join(dir, overlayCopyFile(info.alpha)))
                 .pipe(Effect.mapError(dataFailed(dir, "write")));
             })
           );

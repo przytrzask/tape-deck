@@ -133,14 +133,17 @@ export type {
 
 export {
   BLEND_MODES,
+  BlendMode,
   EFFECT_IDS,
   EFFECT_PARAMS,
   EffectId,
+  blendIndex,
   defaultParams,
   paramsSchema,
 } from "./effects.js";
 
 export type {
+  BlendModeValue,
   EffectIdValue,
   ParamSpec,
   RangeParam,
@@ -281,6 +284,7 @@ export {
   MusicSummary,
   OverlayPreview,
   OverlaySummary,
+  blendHint,
   isInstrumental,
   musicTitle,
 } from "./assets.js";

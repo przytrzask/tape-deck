@@ -65,7 +65,10 @@ const EditorDef = Html.component({
   props: Schema.Struct({ projectId: ProjectId }),
   queries: {
     music: { args: () => ({}), query: ListMusic },
-    overlays: { args: () => ({}), query: ListOverlays },
+    overlays: {
+      args: ({ model }) => ({ serial: model.overlaySerial }),
+      query: ListOverlays,
+    },
   },
 });
 
@@ -119,6 +122,18 @@ const needsReload = (model: EditorModelValue, event: ServerEventValue) => {
     })
   );
 };
+
+const refreshesOverlays = (event: ServerEventValue) =>
+  Match.value(event).pipe(
+    Match.tag(
+      "JobProgress",
+      ({ job }) =>
+        job.state === "done" &&
+        (job.kind === "overlay" ||
+          (job.kind === "thumbnails" && job.subject === "overlays"))
+    ),
+    Match.orElse(() => false)
+  );
 
 const stageUpdate = (
   model: EditorModelValue,
@@ -484,10 +499,15 @@ export const EditorNoDeps = EditorDef.make({
 
       return $.set(sent.model).run(sent.run);
     },
-    ReceivedServerEvent: ($, { event }) =>
-      needsReload($.model, event)
-        ? $.evolve({}).run(loadCommand($.props.projectId))
-        : $.model,
+    ReceivedServerEvent: ($, { event }) => {
+      const model = refreshesOverlays(event)
+        ? { ...$.model, overlaySerial: $.model.overlaySerial + 1 }
+        : $.model;
+
+      return needsReload($.model, event)
+        ? $.set(model).run(loadCommand($.props.projectId))
+        : model;
+    },
     ReceivedStage: ($, { event }) => stageUpdate($.model, event),
     RequestedEdit: ($, { edit }) => {
       const sent = send($.model, $.props.projectId, edit);
@@ -505,6 +525,7 @@ export const EditorNoDeps = EditorDef.make({
         seek: { atUs, serial: $.model.seek.serial + 1 },
       }),
     UpdatedFilter: ($, { text }) => $.evolve({ filter: text }),
+    UpdatedOverlaySearch: ($, { text }) => $.evolve({ overlaySearch: text }),
   },
   view: (h, model) => {
     const project = localProject(model);
@@ -527,7 +548,11 @@ export const EditorNoDeps = EditorDef.make({
         : findInstance(look, model.selected)?.effectId;
 
     const music = listOf(h.queries.music, "Music");
-    const overlays = listOf(h.queries.overlays, "Overlay videos");
+
+    const overlays = {
+      ...listOf(h.queries.overlays, "Overlay videos"),
+      search: model.overlaySearch,
+    };
 
     return h.div.class("editor").children(
       header(h, model, project),

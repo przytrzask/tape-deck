@@ -29,7 +29,17 @@ export const BLEND_MODES = [
   "SOFT LIGHT",
   "MULTIPLY",
   "NORMAL",
+  "LIGHTEN",
 ] as const;
+
+export const BlendMode = Schema.Literals(BLEND_MODES).annotate({
+  description:
+    "How an OVERLAY LAYER mixes with the picture under it. NORMAL uses the video's own transparency; LIGHTEN keeps the lighter of the two",
+});
+
+export type BlendModeValue = typeof BlendMode.Type;
+
+export const blendIndex = (mode: BlendModeValue) => BLEND_MODES.indexOf(mode);
 
 export interface RangeParam {
   readonly key: string;

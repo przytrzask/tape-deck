@@ -1,10 +1,16 @@
 import { Schema } from "effect";
 
+import { BlendMode } from "./effects.js";
+import type { BlendModeValue } from "./effects.js";
 import { PreviewState } from "./footage.js";
 import { AssetId, Micros } from "./ids.js";
 import { Job } from "./jobs.js";
 
 export const OverlaySummary = Schema.Struct({
+  blend: BlendMode.annotate({
+    description:
+      "The blend mode this video is made for, from its file name (`_HardLight`, `_Multiply`, `_Overlay`, `_Lighten`, `_Alpha_Normal`); videos with transparency get NORMAL and light-on-black videos without a hint get SCREEN. Set it as the layer's `mode` param (the index in BLEND)",
+  }),
   folder: Schema.String.annotate({
     description: "The folder inside the asset folder that holds the video",
   }),
@@ -12,9 +18,17 @@ export const OverlaySummary = Schema.Struct({
   name: Schema.String,
   preview: PreviewState,
   previewUrl: Schema.optionalKey(Schema.String),
+  thumbnailUrl: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "A still from the middle of the video, once it is made. listOverlays makes the missing ones in a `thumbnails` job",
+  }),
+  transparent: Schema.Boolean.annotate({
+    description:
+      "The video has its own transparency (alpha), so the footage shows through its holes",
+  }),
 }).annotate({
   description:
-    "An overlay video from the asset folder. Its preview copy is made the first time a look uses it",
+    "An overlay video from the asset folder. Its browser copy (H.264, or VP9 with alpha for transparent videos) is made the first time a look uses it",
 });
 
 export type OverlaySummaryValue = typeof OverlaySummary.Type;
@@ -83,4 +97,29 @@ export const musicTitle = (assetId: string) => {
   }
 
   return instrumental ? `${name} (instrumental)` : name;
+};
+
+const HINTS: readonly (readonly [RegExp, BlendModeValue])[] = [
+  [/(?:^|[_\s-])alpha(?:[_\s-]?normal)?(?=$|[_\s-])/iu, "NORMAL"],
+  [/(?:^|[_\s-])hard[_\s-]?light(?=$|[_\s-])/iu, "HARD LIGHT"],
+  [/(?:^|[_\s-])soft[_\s-]?light(?=$|[_\s-])/iu, "SOFT LIGHT"],
+  [/(?:^|[_\s-])multiply(?=$|[_\s-])/iu, "MULTIPLY"],
+  [/(?:^|[_\s-])overlay(?=$|[_\s-])/iu, "OVERLAY"],
+  [/(?:^|[_\s-])lighten(?=$|[_\s-])/iu, "LIGHTEN"],
+  [/(?:^|[_\s-])screen(?=$|[_\s-])/iu, "SCREEN"],
+  [/(?:^|[_\s-])add(?=$|[_\s-])/iu, "ADD"],
+];
+
+const VIGNETTE = /vignette/iu;
+
+export const blendHint = (assetId: string): BlendModeValue => {
+  const file = assetId.split("/").at(-1) ?? assetId;
+  const base = file.replace(/\.[^.]+$/u, "");
+  const hinted = HINTS.find(([pattern]) => pattern.test(base));
+
+  if (hinted !== undefined) {
+    return hinted[1];
+  }
+
+  return VIGNETTE.test(assetId) ? "MULTIPLY" : "SCREEN";
 };

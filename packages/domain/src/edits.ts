@@ -1,7 +1,8 @@
 import { Option, Result } from "effect";
 
-import { EFFECT_PARAMS, defaultParams } from "./effects.js";
-import type { EffectIdValue } from "./effects.js";
+import { blendHint } from "./assets.js";
+import { EFFECT_PARAMS, blendIndex, defaultParams } from "./effects.js";
+import type { BlendModeValue, EffectIdValue } from "./effects.js";
 import { EditRejected } from "./errors/edit-rejected.js";
 import { clipParts } from "./footage.js";
 import type { ClipIdValue } from "./footage.js";
@@ -176,7 +177,16 @@ export const toggleInLook = (
   return {
     effects: [
       ...look.effects,
-      effectId === "overlay" ? { ...added, overlay } : added,
+      effectId === "overlay"
+        ? Option.match(overlay, {
+            onNone: () => added,
+            onSome: (asset) => ({
+              ...added,
+              overlay,
+              params: { ...added.params, mode: blendIndex(blendHint(asset)) },
+            }),
+          })
+        : added,
     ],
   };
 };
@@ -212,9 +222,18 @@ export const setInstanceEnabled = (
 export const setInstanceOverlay = (
   look: LookValue,
   uid: number,
-  overlay: Option.Option<AssetIdValue>
+  overlay: Option.Option<AssetIdValue>,
+  mode?: BlendModeValue
 ): LookValue =>
-  mapInstance(look, uid, (instance) => ({ ...instance, overlay }));
+  mapInstance(look, uid, (instance) =>
+    mode === undefined
+      ? { ...instance, overlay }
+      : {
+          ...instance,
+          overlay,
+          params: { ...instance.params, mode: blendIndex(mode) },
+        }
+  );
 
 export const setInstanceParam = (
   look: LookValue,

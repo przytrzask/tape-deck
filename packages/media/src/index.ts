@@ -45,6 +45,32 @@ export {
 export type { AudioInfo, MusicPreviewRequest } from "./music.js";
 
 export {
+  OVERLAY_EDGE,
+  OVERLAY_FPS,
+  OVERLAY_INFO_FILE,
+  OVERLAY_THUMBNAIL_FILE,
+  OverlayInfo,
+  hasAlpha,
+  makeOverlayCopy,
+  makeOverlayThumbnail,
+  overlayCopyArgs,
+  overlayCopyFile,
+  overlayCopyPart,
+  overlayEncoders,
+  overlayInfoFrom,
+  overlayProbeCommand,
+  overlayThumbnailArgs,
+  probeOverlay,
+} from "./overlay-copy.js";
+
+export type {
+  OverlayCopyRequest,
+  OverlayEncoder,
+  OverlayInfoValue,
+  OverlayThumbnailRequest,
+} from "./overlay-copy.js";
+
+export {
   PREVIEW_EDGE,
   PREVIEW_FPS,
   encodersCommand,

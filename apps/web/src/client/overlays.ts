@@ -11,6 +11,7 @@ const failed = (cause: { readonly message: string }) =>
 export class ListOverlays extends Query.Service<ListOverlays>()(
   "tape-deck/ListOverlays",
   {
+    args: { serial: Schema.Int },
     error: RequestFailed,
     staleTime: "1 minute",
     success: Schema.Array(OverlaySummary),

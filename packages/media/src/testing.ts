@@ -18,15 +18,20 @@ export {
   frameLumas,
   inspectMp4,
   loudestUs,
+  makeAlphaClip,
   makeColorClip,
   makeFlashClip,
   makeToneFile,
+  regionAlpha,
+  regionColor,
   soundLevels,
 } from "./testing/inspect-mp4.js";
 
 export type {
+  AlphaClip,
   ColorClip,
   FlashClip,
   Mp4Facts,
+  Region,
   ToneFile,
 } from "./testing/inspect-mp4.js";

@@ -45,6 +45,30 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
         : { effectId: effect.id },
     ],
   })),
+  {
+    id: "overlay-alpha",
+    label: "OVERLAY LAYER · transparent perforation, NORMAL",
+    origin: "engine",
+    steps: [
+      {
+        effectId: "overlay",
+        overlay: "fixture-perforation-alpha",
+        params: { mode: 6, opacity: 1 },
+      },
+    ],
+  },
+  {
+    id: "overlay-lighten",
+    label: "OVERLAY LAYER · LIGHTEN",
+    origin: "engine",
+    steps: [
+      {
+        effectId: "overlay",
+        overlay: "fixture-burn",
+        params: { mode: 7, opacity: 1 },
+      },
+    ],
+  },
   ...PRESETS.map((preset): GoldenCase => ({
     id: `preset-${slug(preset.name)}`,
     label: preset.name,

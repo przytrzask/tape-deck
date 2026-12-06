@@ -13,10 +13,48 @@ import {
 import { GPU_TESTS } from "./support/gpu.ts";
 import { Harness } from "./support/harness.ts";
 import { comparePixels, decodePng } from "./support/png.ts";
+import type { Rgba } from "./support/png.ts";
 
 const MAX_LEVEL_STEP = 1;
 
 const MAX_PIXELS_OVER_ONE_LEVEL = 0.001;
+
+const FILM = [28, 18, 12] as const;
+
+const column = (shot: Rgba, x: number) =>
+  Array.from({ length: shot.height }, (_, y) => {
+    const at = (y * shot.width + x) * 4;
+
+    return [shot.data[at] ?? 0, shot.data[at + 1] ?? 0, shot.data[at + 2] ?? 0];
+  });
+
+const worstChannelGap = (
+  left: readonly (readonly number[])[],
+  right: readonly (readonly number[])[]
+) =>
+  Math.max(
+    ...left.flatMap((pixel, row) =>
+      pixel.map((value, channel) =>
+        Math.abs(value - (right[row]?.[channel] ?? 0))
+      )
+    )
+  );
+
+const magentaPixels = (shot: Rgba) => {
+  let count = 0;
+
+  for (let at = 0; at < shot.data.length; at += 4) {
+    if (
+      (shot.data[at] ?? 0) > 200 &&
+      (shot.data[at + 1] ?? 0) < 60 &&
+      (shot.data[at + 2] ?? 0) > 200
+    ) {
+      count += 1;
+    }
+  }
+
+  return count;
+};
 
 describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
   it.layer(Layer.merge(Harness.layer(), NodeServices.layer))(
@@ -73,6 +111,109 @@ describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
             })
         );
       }
+
+      test.effect(
+        "a transparent overlay shows the picture through its holes and covers it where it is opaque",
+        () =>
+          Effect.gen(function* transparentOverlay() {
+            const harness = yield* Harness;
+
+            const [plain] = yield* harness.render({ frames: [45], steps: [] });
+
+            const [perforated] = yield* harness.render({
+              frames: [45],
+              steps: [
+                {
+                  effectId: "overlay",
+                  overlay: "fixture-perforation-alpha",
+                  params: { mode: 6, opacity: 1 },
+                },
+              ],
+            });
+
+            expect(plain).toBeDefined();
+            expect(perforated).toBeDefined();
+
+            if (plain !== undefined && perforated !== undefined) {
+              const middle = Math.round(plain.width / 2);
+              const solid = 2;
+              const edge = Math.round(plain.width * 0.16);
+
+              expect(
+                worstChannelGap(
+                  column(perforated, middle),
+                  column(plain, middle)
+                )
+              ).toBeLessThanOrEqual(1);
+
+              expect(
+                column(perforated, solid).every((pixel) =>
+                  pixel.every(
+                    (value, channel) =>
+                      Math.abs(value - (FILM[channel] ?? 0)) <= 1
+                  )
+                )
+              ).toBe(true);
+
+              for (const [row, pixel] of column(perforated, edge).entries()) {
+                const under = column(plain, edge)[row] ?? [];
+
+                for (const [channel, value] of pixel.entries()) {
+                  const half =
+                    ((under[channel] ?? 0) + (FILM[channel] ?? 0)) / 2;
+
+                  expect(Math.abs(value - half)).toBeLessThanOrEqual(3);
+                }
+              }
+
+              expect(magentaPixels(perforated)).toBeLessThanOrEqual(
+                magentaPixels(plain)
+              );
+            }
+          })
+      );
+
+      test.effect(
+        "LIGHTEN never darkens the picture and keeps the lighter of the two",
+        () =>
+          Effect.gen(function* lighten() {
+            const harness = yield* Harness;
+
+            const [plain] = yield* harness.render({ frames: [45], steps: [] });
+
+            const [lightened] = yield* harness.render({
+              frames: [45],
+              steps: [
+                {
+                  effectId: "overlay",
+                  overlay: "fixture-burn",
+                  params: { mode: 7, opacity: 1 },
+                },
+              ],
+            });
+
+            expect(plain).toBeDefined();
+            expect(lightened).toBeDefined();
+
+            if (plain !== undefined && lightened !== undefined) {
+              let darker = 0;
+              let lifted = 0;
+
+              for (let at = 0; at < plain.data.length; at += 1) {
+                if (at % 4 !== 3) {
+                  const before = plain.data[at] ?? 0;
+                  const after = lightened.data[at] ?? 0;
+
+                  darker += after < before - 1 ? 1 : 0;
+                  lifted += after > before + 8 ? 1 : 0;
+                }
+              }
+
+              expect(darker).toBe(0);
+              expect(lifted).toBeGreaterThan(0);
+            }
+          })
+      );
 
       for (const transition of TRANSITION_CASES) {
         test.effect(
