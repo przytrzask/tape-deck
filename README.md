@@ -28,6 +28,10 @@ pnpm cli serve              # http://127.0.0.1:5177/
 | `POST /rpc` | contracts for the browser (`toRpc`) |
 | `POST /api/<contract>` | the same contracts as JSON over HTTP (`toHttpApi`); `/openapi.json`, `/docs` |
 | `/mcp` | the same contracts as MCP tools over Streamable HTTP (`toToolkit`) |
+| `GET /media/*` | prepared clips and thumbnails from `<data>/cache/media`, with byte ranges |
+| `GET /events` | server-sent events: `JobProgress` |
+
+`ffmpeg` and `ffprobe` must be on `PATH`. The footage folder is only read: trip indexes, thumbnails and preview copies go to `<data>/cache`, clock fixes to `<data>/trips/<trip>.json`.
 
 `tapedeck mcp` serves the tools over stdio for agents on the host.
 
@@ -44,7 +48,8 @@ pnpm e2e
 packages/capability  defineContract, implement, projections (from rat-stack)
 packages/domain      ids, schemas, contracts, looks, the film plan; pure, browser-safe
 packages/engine      the WebGL2 effects rack, renderAt(film time); browser only
-packages/core        host handlers and config
+packages/media       ffprobe, thumbnails and preview copies; host only
+packages/core        host handlers, config, footage index, job queue, events
 packages/motion      easing and springs for the UI
 apps/cli             tapedeck serve | mcp: the composition root
 apps/web             Effect UI app on Vite

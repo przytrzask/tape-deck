@@ -33,12 +33,13 @@ The base Effect plugin owns diagnostic severity. Child configs may add exact `al
 - **`@tape-deck/capability`** (`packages/capability`): `defineContract`, `implement`, and the `toCommand`, `toHttpApi`, `toToolkit`, `toRpc`, `toRpcGroup` and browser-safe `toWebMcp` projections. Kept from rat-stack unchanged apart from the code-mode cut.
 - **`@tape-deck/domain`** (`packages/domain`): pure and browser-safe. Ids, schemas and every contract (`defineContract`: names and schemas only), effect ids and param schemas (no GLSL), `Look`, and `planFilm`/`segmentsAt`. Imports only `effect` and `@tape-deck/capability/contract`.
 - **`@tape-deck/engine`** (`packages/engine`): browser only. The WebGL2 effects rack (`createEngine(canvas)` → `setPlan`, `renderAt(tUs, frames)`, `resize`, `dispose`), one file per effect under `src/effects/`, the built-in `PRESETS`, `FrameSource` and `TestFrames`. Plain synchronous code: every input is a function of film time. Imports only `effect` and `@tape-deck/domain`.
-- **`@tape-deck/core`** (`packages/core`): host only. `TapeDeckConfig` and the contract handlers (`implement`). Later phases add the project store, footage index and job queue here.
+- **`@tape-deck/media`** (`packages/media`): host only. ffprobe → `ClipInfo` (camera, rotation, displayed size, HDR, wall-clock date, `.LRF` pairing), thumbnails, preview copies (`.LRF` stream copy or 1280 px H.264 30 fps, `h264_videotoolbox` with a `libx264` fallback, rotation turned by a filter) and `-progress` parsing. Tools run through `effect/process`; paths come in from core. `@tape-deck/media/testing` holds `FixtureFootage` (runs `scripts/make-fixture-footage.sh` into a temp folder) and `makeFakeSpawner`. Imports only `effect` and `@tape-deck/domain`.
+- **`@tape-deck/core`** (`packages/core`): host only. `TapeDeckConfig`, the contract handlers (`implement`), and the services `Footage` (trip list, cached trip index, clock fixes, thumbnails, preview preparation), `JobQueue` (one queue per job kind, Effect fibers, cancel interrupts the fiber and so kills ffmpeg) and `Events` (PubSub behind `GET /events`). `CoreServices` provides all three. Later phases add the project store here.
 - **`@tape-deck/motion`** (`packages/motion`): easing, tweens and springs for the UI. Dependency-free.
 - **`@tape-deck/cli`** (`apps/cli`): the `tapedeck` binary and composition root. `tapedeck serve` serves the web build, `/rpc`, `/api/*`, `/openapi.json`, `/docs` and MCP over Streamable HTTP at `/mcp`; `tapedeck mcp` serves MCP over stdio.
 - **`@tape-deck/web`** (`apps/web`): Effect UI app on Vite. Talks to the host only through an `RpcClient` over `toRpcGroup(contracts)` at `/rpc`.
 
-A later phase adds `packages/media` (host-only ffprobe/ffmpeg).
+`ffmpeg` and `ffprobe` must be on `PATH` for `tapedeck serve` and for the media, core and CLI tests.
 
 ## Nouns
 
@@ -106,6 +107,7 @@ Preserve existing work. Inspect status before editing, stage only files changed 
 
 ```text
 domain ──► core ──► cli
+domain ──► media ──► core
 capability ──► domain, core
 domain ──► web   (contracts only, via @tape-deck/capability/rpc-group)
 domain ──► engine ──► web
@@ -113,9 +115,10 @@ domain ──► engine ──► web
 
 - `packages/domain` imports only `effect` and `@tape-deck/capability/contract`: no Node built-ins, no `@tape-deck/core`. `rat-stack-boundaries/no-cross-layer-imports` enforces it.
 - `packages/engine/src` imports only `effect`, `@tape-deck/domain` and its own modules. The same rule enforces it.
+- `packages/media/src` imports only `effect`, `@tape-deck/domain` and its own modules. The same rule enforces it; `rat-stack-boundaries/no-core-adapters` lets core import it.
 - `apps/web` never imports `@tape-deck/core`, `@tape-deck/media` or Node built-ins. The same rule enforces it for every file in `apps/web/src`.
 - `rat-stack-boundaries/no-hand-rolled-surface` keeps `Rpc.make`, `RpcGroup.make`, `HttpApi*`, `Tool.make` and `Toolkit.make` inside `packages/capability`.
-- `apps/cli/src/surfaces.ts` is the composition root: `toHttpApi` (`/api/*`, OpenAPI), `toRpc` (`/rpc`), `toToolkit` (`/mcp` over HTTP and `tapedeck mcp` over stdio), and the static web build at `/`.
+- `apps/cli/src/surfaces.ts` is the composition root: `toHttpApi` (`/api/*`, OpenAPI), `toRpc` (`/rpc`), `toToolkit` (`/mcp` over HTTP and `tapedeck mcp` over stdio), `/media/*` (`HttpStaticServer` over `<data>/cache/media`, byte ranges), `/events` (server-sent events from `Events`), and the static web build at `/`. It provides `CoreServices` once, so every surface shares one job queue and one event hub.
 - `packages/core/src/config.ts` is the reference service shape: a `Context.Service` with a production `layer` and a `configLayer` for tests.
 
 ## Boundaries and sign-off
