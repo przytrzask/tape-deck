@@ -1,11 +1,39 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
-import { contracts, listProjectsContract } from "../src/contracts.js";
+import {
+  contracts,
+  getJobContract,
+  listClipsContract,
+  listProjectsContract,
+  prepareClipContract,
+  setClockFixContract,
+} from "../src/contracts.js";
 
 const wire = Schema.fromJsonString(listProjectsContract.output);
 
 const same = Schema.toEquivalence(listProjectsContract.output);
+
+const wireProperty = <Type, Encoded>(
+  name: string,
+  schema: Schema.Codec<Type, Encoded>
+) => {
+  const wireOf = Schema.fromJsonString(Schema.toCodecJson(schema));
+  const sameOf = Schema.toEquivalence(schema);
+
+  it.effect.prop(
+    `${name} survives the JSON wire unchanged`,
+    { value: schema },
+    ({ value }) =>
+      Effect.gen(function* roundTripsValue() {
+        const text = yield* Schema.encodeEffect(wireOf)(value);
+        const back = yield* Schema.decodeEffect(wireOf)(text);
+
+        expect(sameOf(back, value)).toBe(true);
+      }),
+    { arbitrary: { runs: 30 } }
+  );
+};
 
 describe("contracts", () => {
   it("give every projection a distinct name", () => {
@@ -27,4 +55,9 @@ describe("contracts", () => {
       }),
     { arbitrary: { runs: 50 } }
   );
+
+  wireProperty("listClips output", listClipsContract.output);
+  wireProperty("setClockFix input", setClockFixContract.input);
+  wireProperty("prepareClip output", prepareClipContract.output);
+  wireProperty("getJob output", getJobContract.output);
 });

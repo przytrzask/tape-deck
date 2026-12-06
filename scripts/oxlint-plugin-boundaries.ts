@@ -168,6 +168,45 @@ const normalizeWorkspacePath = (
   return null;
 };
 
+const ownModule = (specifier: string, target: string | null, root: string) =>
+  specifier.startsWith(".") && target !== null && isWithin(target, root);
+
+const EFFECT_ONLY = /^effect(?:\/|$)/u;
+
+const DOMAIN_PACKAGE = /^@tape-deck\/domain(?:\/|$)/u;
+
+const layerRules: readonly {
+  readonly allowed: (specifier: string) => boolean;
+  readonly messageId: "domainPure" | "engineBrowser" | "mediaHost";
+  readonly root: string;
+}[] = [
+  {
+    allowed: (specifier) =>
+      EFFECT_ONLY.test(specifier) ||
+      specifier === "@tape-deck/capability/contract",
+    messageId: "domainPure",
+    root: "packages/domain/src",
+  },
+  {
+    allowed: (specifier) =>
+      EFFECT_ONLY.test(specifier) || DOMAIN_PACKAGE.test(specifier),
+    messageId: "mediaHost",
+    root: "packages/media/src",
+  },
+  {
+    allowed: (specifier) =>
+      EFFECT_ONLY.test(specifier) || DOMAIN_PACKAGE.test(specifier),
+    messageId: "engineBrowser",
+    root: "packages/engine/src",
+  },
+];
+
+const importsHost = (specifier: string, target: string | null) =>
+  isBuiltin(specifier) ||
+  /^@tape-deck\/(?:core|media)(?:\/|$)/u.test(specifier) ||
+  (target !== null &&
+    (isWithin(target, "packages/core") || isWithin(target, "packages/media")));
+
 const reportTapeDeckLayer = (
   context: RuleContext,
   filename: string,
@@ -175,40 +214,17 @@ const reportTapeDeckLayer = (
   specifier: string,
   target: string | null
 ) => {
-  if (isWithin(filename, "packages/domain/src")) {
-    const allowed =
-      /^effect(?:\/|$)/u.test(specifier) ||
-      specifier === "@tape-deck/capability/contract" ||
-      (specifier.startsWith(".") &&
-        target !== null &&
-        isWithin(target, "packages/domain/src"));
-
-    if (!allowed) {
-      context.report({ data: { specifier }, messageId: "domainPure", node });
+  for (const rule of layerRules) {
+    if (
+      isWithin(filename, rule.root) &&
+      !rule.allowed(specifier) &&
+      !ownModule(specifier, target, rule.root)
+    ) {
+      context.report({ data: { specifier }, messageId: rule.messageId, node });
     }
   }
 
-  if (isWithin(filename, "packages/engine/src")) {
-    const allowed =
-      /^effect(?:\/|$)/u.test(specifier) ||
-      /^@tape-deck\/domain(?:\/|$)/u.test(specifier) ||
-      (specifier.startsWith(".") &&
-        target !== null &&
-        isWithin(target, "packages/engine/src"));
-
-    if (!allowed) {
-      context.report({ data: { specifier }, messageId: "engineBrowser", node });
-    }
-  }
-
-  if (
-    isWithin(filename, "apps/web/src") &&
-    (isBuiltin(specifier) ||
-      /^@tape-deck\/(?:core|media)(?:\/|$)/u.test(specifier) ||
-      (target !== null &&
-        (isWithin(target, "packages/core") ||
-          isWithin(target, "packages/media"))))
-  ) {
+  if (isWithin(filename, "apps/web/src") && importsHost(specifier, target)) {
     context.report({ data: { specifier }, messageId: "webHost", node });
   }
 };
@@ -954,6 +970,8 @@ const noCrossLayerImports = defineRule({
     messages: {
       domainPure:
         "packages/domain imports {{specifier}}. Domain code runs in the browser, the host and tests, so it may import only `effect`, `@tape-deck/capability/contract` and its own modules. Fix: move host work into `packages/core` and pass the result in, or keep the type in `packages/domain`.",
+      mediaHost:
+        "packages/media imports {{specifier}}. Media wraps ffprobe and ffmpeg for the host and is used by `packages/core`, so it may import only `effect`, `@tape-deck/domain` and its own modules. Fix: run tools through `effect/process` and pass paths in from `packages/core`; keep services and config in core.",
       engineBrowser:
         "packages/engine imports {{specifier}}. The engine runs only in the browser (preview, stills and export pages), so it may import only `effect`, `@tape-deck/domain` and its own modules. Fix: keep host work in `packages/core` or `packages/media`, and pass pixels in through a `FrameSource`.",
       webHost:
@@ -994,7 +1012,8 @@ const noCoreAdapters = defineRule({
         target !== null &&
         (isWithin(target, "packages/core") ||
           isWithin(target, "packages/capability") ||
-          isWithin(target, "packages/domain"));
+          isWithin(target, "packages/domain") ||
+          isWithin(target, "packages/media"));
 
       const domainLibrary = /^(?:effect|xstate|@xstate\/effect)(?:\/|$)/u.test(
         specifier

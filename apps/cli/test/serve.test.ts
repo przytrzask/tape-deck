@@ -1,9 +1,21 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { toRpcGroup } from "@tape-deck/capability/rpc-group";
-import { TapeDeckConfig } from "@tape-deck/core";
+import { CoreServices, TapeDeckConfig } from "@tape-deck/core";
+import { clipIdOf } from "@tape-deck/domain";
 import { contracts } from "@tape-deck/domain/contracts";
-import { Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { FIXTURE_TRIP, FixtureFootage } from "@tape-deck/media/testing";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  Stream,
+} from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -15,6 +27,7 @@ import { HttpApiClient } from "effect/http-api";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 
 import {
+  EVENTS_PATH,
   MCP_PATH,
   RPC_PATH,
   appRoutes,
@@ -30,28 +43,37 @@ const project = {
   schemaVersion: 1,
 };
 
+const PREPARED = "clips/OLD/clip.MP4/preview.mp4";
+
 const Fixture = Layer.effect(
   TapeDeckConfig,
   Effect.gen(function* makeFixture() {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const footage = yield* FixtureFootage;
     const dataDir = yield* fs.makeTempDirectoryScoped();
     const projectDir = path.join(dataDir, "projects", project.id);
+    const prepared = path.join(dataDir, "cache", "media", PREPARED);
     yield* fs.makeDirectory(projectDir, { recursive: true });
     yield* fs.writeFileString(
       path.join(projectDir, "project.json"),
       JSON.stringify(project)
     );
+    yield* fs.makeDirectory(path.dirname(prepared), { recursive: true });
+    yield* fs.writeFile(
+      prepared,
+      Uint8Array.from({ length: 1000 }, (_, index) => index % 256)
+    );
 
     return TapeDeckConfig.of({
       assetsDir: Option.none(),
       dataDir,
-      footageDir: Option.none(),
+      footageDir: Option.some(footage.root),
       host: "127.0.0.1",
       port: 0,
     });
   })
-);
+).pipe(Layer.provide(FixtureFootage.layer));
 
 const WebRoot = Effect.gen(function* makeWebRoot() {
   const fs = yield* FileSystem.FileSystem;
@@ -75,9 +97,10 @@ const AppLayer = Layer.unwrap(
     )
   )
 ).pipe(
+  Layer.provide(CoreServices),
   Layer.provideMerge(NodeHttpServer.layerTest),
   Layer.provide(Fixture),
-  Layer.provide(NodeServices.layer)
+  Layer.provideMerge(NodeServices.layer)
 );
 
 const expectedSummary = { id: project.id, name: project.name, revision: 3 };
@@ -245,5 +268,68 @@ describe("tapedeck serve", () => {
       expect(openapi.status).toBe(200);
       expect(yield* openapi.text).toContain('"/api/listProjects"');
     }).pipe(Effect.provide(AppLayer))
+  );
+
+  it.effect("serves a prepared copy under /media with byte ranges", () =>
+    Effect.gen(function* servesMediaRanges() {
+      const response = yield* HttpClientRequest.get(`/media/${PREPARED}`).pipe(
+        HttpClientRequest.setHeader("range", "bytes=10-19"),
+        HttpClient.execute
+      );
+
+      const body = new Uint8Array(yield* response.arrayBuffer);
+
+      expect(response.status).toBe(206);
+      expect(response.headers["content-type"]).toBe("video/mp4");
+      expect([...body]).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    }).pipe(Effect.provide(AppLayer))
+  );
+
+  it.effect("streams the progress of a prepare job on /events", () =>
+    Effect.gen(function* streamsJobProgress() {
+      const client = yield* HttpApiClient.make(http.api);
+      const response = yield* HttpClient.get(EVENTS_PATH);
+
+      expect(response.headers["content-type"]).toContain("text/event-stream");
+
+      const connected = yield* Deferred.make<true>();
+      const clipId = clipIdOf(FIXTURE_TRIP, "DJI_20260115170814_0004_D.MP4");
+
+      const collector = yield* response.stream.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.tap((line) =>
+          line === ": connected"
+            ? Deferred.succeed(connected, true)
+            : Effect.void
+        ),
+        Stream.filter((line) => line.startsWith("data: ")),
+        Stream.map((line) => line.slice("data: ".length)),
+        Stream.takeUntil((data) => data.includes('"state":"done"')),
+        Stream.runCollect,
+        Effect.forkChild
+      );
+
+      yield* Deferred.await(connected);
+
+      const started = yield* client.capabilities.prepareClip({
+        payload: { clipId },
+      });
+
+      expect(started.preview).toBe("preparing");
+
+      const states = yield* Fiber.join(collector);
+
+      expect(states.at(-1)).toContain(clipId);
+
+      const ready = yield* client.capabilities.prepareClip({
+        payload: { clipId },
+      });
+
+      expect(ready.preview).toBe("ready");
+      expect(
+        (yield* HttpClient.get(ready.previewUrl ?? "/missing")).status
+      ).toBe(200);
+    }).pipe(Effect.scoped, Effect.provide(AppLayer))
   );
 });

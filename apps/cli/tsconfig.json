@@ -26,6 +26,7 @@
           "effect/http/HttpClientResponse",
           "effect/http/HttpRouter",
           "effect/http/HttpServer",
+          "effect/http/HttpServerResponse",
           "effect/http/HttpStaticServer",
           "effect/rpc/RpcClient",
           "effect/rpc/RpcSerialization",

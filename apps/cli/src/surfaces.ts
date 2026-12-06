@@ -3,10 +3,19 @@ import { createServer } from "node:http";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import { toHttpApi, toRpc, toToolkit } from "@tape-deck/capability";
-import { TapeDeckConfig, capabilities } from "@tape-deck/core";
-import { Effect, Layer, Logger } from "effect";
+import {
+  CoreServices,
+  Events,
+  MEDIA_PREFIX,
+  TapeDeckConfig,
+  cachePaths,
+  capabilities,
+} from "@tape-deck/core";
+import { ServerEvent } from "@tape-deck/domain";
+import type { ServerEventValue } from "@tape-deck/domain";
+import { Effect, Layer, Logger, Path, Schema, Stream } from "effect";
 import { McpServer } from "effect/ai";
-import { HttpRouter, HttpStaticServer } from "effect/http";
+import { HttpRouter, HttpServerResponse, HttpStaticServer } from "effect/http";
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
@@ -20,6 +29,18 @@ export const API_PREFIX = "/api";
 export const RPC_PATH = "/rpc";
 
 export const MCP_PATH = "/mcp";
+
+export const EVENTS_PATH = "/events";
+
+const HEARTBEAT = "15 seconds";
+
+const MEDIA_TYPES = {
+  jpg: "image/jpeg",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  mp4: "video/mp4",
+  webm: "video/webm",
+};
 
 export const http = toHttpApi("TapeDeck", capabilities, {
   prefix: API_PREFIX,
@@ -58,7 +79,72 @@ const mcpRoutes = toolkitServer.pipe(
   )
 );
 
-export const routes = Layer.mergeAll(apiRoutes, rpcRoutes, mcpRoutes);
+const encodeEvent = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(ServerEvent))
+);
+
+const sseText = (event: ServerEventValue) =>
+  encodeEvent(event).pipe(
+    Effect.match({
+      onFailure: () => "",
+      onSuccess: (data) => `event: ${event._tag}\ndata: ${data}\n\n`,
+    })
+  );
+
+export const eventRoutes = Layer.unwrap(
+  Effect.gen(function* eventRoutes() {
+    const events = yield* Events;
+
+    const body = Stream.unwrap(
+      events.subscribe.pipe(
+        Effect.map((stream) =>
+          Stream.make(": connected\n\n").pipe(
+            Stream.concat(
+              stream.pipe(
+                Stream.mapEffect(sseText),
+                Stream.merge(
+                  Stream.tick(HEARTBEAT).pipe(Stream.map(() => ": ping\n\n"))
+                )
+              )
+            )
+          )
+        )
+      )
+    ).pipe(Stream.encodeText);
+
+    return HttpRouter.add(
+      "GET",
+      EVENTS_PATH,
+      Effect.sync(() =>
+        HttpServerResponse.stream(body, {
+          contentType: "text/event-stream",
+          headers: { "cache-control": "no-cache" },
+        })
+      )
+    );
+  })
+);
+
+export const mediaRoutes = Layer.unwrap(
+  Effect.gen(function* mediaRoutes() {
+    const { dataDir } = yield* TapeDeckConfig;
+    const path = yield* Path.Path;
+
+    return HttpStaticServer.layer({
+      mimeTypes: MEDIA_TYPES,
+      prefix: MEDIA_PREFIX,
+      root: cachePaths(path, dataDir).mediaRoot,
+    });
+  })
+);
+
+export const routes = Layer.mergeAll(
+  apiRoutes,
+  rpcRoutes,
+  mcpRoutes,
+  eventRoutes,
+  mediaRoutes
+);
 
 export const webRoot = new URL("../../web/dist/", import.meta.url).pathname;
 
@@ -80,6 +166,7 @@ export const configuredServerLayer = Layer.unwrap(
 );
 
 export const webServer = HttpRouter.serve(appRoutes(webRoot)).pipe(
+  Layer.provide(CoreServices),
   Layer.provide(configuredServerLayer)
 );
 
@@ -87,5 +174,6 @@ export const mcpServer = toolkitServer.pipe(
   Layer.provide(
     McpServer.layerStdio({ ...mcpIdentity, protocols: mcpProtocols })
   ),
+  Layer.provide(CoreServices),
   Layer.provide(Layer.succeed(Logger.LogToStderr, true))
 );

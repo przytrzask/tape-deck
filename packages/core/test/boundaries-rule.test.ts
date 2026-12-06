@@ -150,6 +150,40 @@ describe("architecture boundary rules", () => {
     }
   );
 
+  lintTest("keeps packages/media on effect and the domain only", (fixture) => {
+    for (const source of [
+      'import { readFileSync } from "node:fs";\n\nexport const read = readFileSync;\n',
+      'import { listProjects } from "@tape-deck/core";\n\nexport const list = listProjects;\n',
+      'import { createEngine } from "@tape-deck/engine";\n\nexport const make = createEngine;\n',
+    ]) {
+      fixture("packages/media/src", source).rejects(
+        "Media wraps ffprobe and ffmpeg for the host"
+      );
+    }
+
+    for (const source of [
+      'import { ChildProcess } from "effect/process";\n\nexport const make = ChildProcess.make;\n',
+      'import { Camera } from "@tape-deck/domain";\n\nexport const camera = Camera;\n',
+      'import { probe } from "./probe.js";\n\nexport const run = probe;\n',
+    ]) {
+      fixture("packages/media/src", source).passes();
+    }
+  });
+
+  lintTest(
+    "lets core use the media package but not HTTP clients",
+    (fixture) => {
+      fixture(
+        "packages/core/src",
+        'import { probe } from "@tape-deck/media";\n\nexport const run = probe;\n'
+      ).passes();
+      fixture(
+        "packages/core/src",
+        'import { HttpClient } from "effect/http";\n\nexport const client = HttpClient;\n'
+      ).rejects("Core cannot import HTTP clients or adapters");
+    }
+  );
+
   lintTest(
     "keeps Node built-ins and host packages out of the web app",
     (fixture) => {

@@ -1,5 +1,5 @@
 import { toCommand } from "@tape-deck/capability";
-import { TapeDeckConfig } from "@tape-deck/core";
+import { CoreServices, TapeDeckConfig } from "@tape-deck/core";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 
@@ -10,7 +10,9 @@ import { VERSION } from "./version.js";
 export { VERSION } from "./version.js";
 
 const capabilityCommands = capabilities.map((capability) =>
-  toCommand(capability).pipe(Command.provide(TapeDeckConfig.layer))
+  toCommand(capability).pipe(
+    Command.provide(Layer.provideMerge(CoreServices, TapeDeckConfig.layer))
+  )
 );
 
 const openapiCommand = Command.make("openapi", {}, () =>

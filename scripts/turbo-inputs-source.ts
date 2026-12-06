@@ -63,6 +63,14 @@ const parameterizedReadBoundaries = new Map(
     "packages/core/src/handlers/projects.ts": temporary(
       "<configured TAPEDECK_DATA_DIR>/**"
     ),
+    "packages/core/src/footage/footage.ts": temporary(
+      "<configured TAPEDECK_DATA_DIR and TAPEDECK_FOOTAGE_DIR>/**"
+    ),
+    "packages/media/src/testing/fixture-footage.ts": temporary(
+      "<footage written by scripts/make-fixture-footage.sh>/**"
+    ),
+    "packages/media/test/prepare.test.ts": temporary(),
+    "packages/media/test/probe.test.ts": temporary(),
     "packages/engine/test/engine.pixel.test.ts": hashed(
       "packages/engine/test/goldens/**"
     ),
