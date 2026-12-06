@@ -13,6 +13,7 @@ import {
 } from "effect";
 import { Mount } from "effect/ui";
 
+import type { Playback } from "./clip-videos.js";
 import { PreviewFrames } from "./preview-frames.js";
 
 export const Quality = Schema.Literals(["LIGHT", "NORMAL"]);
@@ -98,9 +99,9 @@ const usesGhost = (plan: FilmPlan) =>
     )
   );
 
-type Args = Schema.Struct.Type<typeof StageArgs>;
+export type Args = Schema.Struct.Type<typeof StageArgs>;
 
-interface Playback {
+interface PlaybackState {
   args: Args;
   dirty: boolean;
   drawn: number;
@@ -110,7 +111,7 @@ interface Playback {
   playing: boolean;
 }
 
-const startPlayback = (args: Args): Playback => ({
+export const startPlayback = (args: Args): PlaybackState => ({
   args,
   dirty: true,
   drawn: 0,
@@ -126,9 +127,9 @@ const clamp = (plan: FilmPlan, atUs: number) =>
 const gainOf = (args: Args, clipId: string) =>
   args.gains.find((entry) => entry.clipId === clipId)?.gain ?? 1;
 
-const tickPlaying = (
-  state: Playback,
-  frames: PreviewFrames,
+export const tickPlaying = (
+  state: PlaybackState,
+  frames: Playback,
   emit: (event: StageEventValue) => void
 ) => {
   const { plan } = state.args;

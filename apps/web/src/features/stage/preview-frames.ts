@@ -3,17 +3,17 @@ import type { Segment } from "@tape-deck/domain";
 import { FrameRing, MAX_GHOST_FRAMES } from "@tape-deck/engine";
 import type { FrameSource } from "@tape-deck/engine";
 
-export const PREVIEW_FPS = 30;
+import {
+  ClipVideos,
+  DRIFT_S,
+  PREVIEW_FPS,
+  READY,
+  SEEK_SLACK_S,
+  resume,
+} from "./clip-videos.js";
+import type { Playback } from "./clip-videos.js";
 
 const HISTORY_EDGE = 480;
-
-const SEEK_SLACK_S = 1 / 60;
-
-const DRIFT_S = 0.25;
-
-const READY = 2;
-
-const VIDEO_POOL = 6;
 
 export interface MediaUrl {
   readonly key: string;
@@ -49,9 +49,6 @@ export const musicLevel = (
   return Math.max(0, Math.min(1, music.gain * fade));
 };
 
-const frameCentre = (sourceUs: number) =>
-  (frameIndexAt(PREVIEW_FPS, sourceUs) + 0.5) / PREVIEW_FPS;
-
 const makeVideo = (url: string, loop: boolean, onChange: () => void) => {
   const video = document.createElement("video");
 
@@ -67,51 +64,37 @@ const makeVideo = (url: string, loop: boolean, onChange: () => void) => {
   return video;
 };
 
-const rejectedPlay =
-  (onChange: () => void, onBlocked: () => void) =>
-  (rejection: DOMException) => {
-    if (rejection.name === "NotAllowedError") {
-      onBlocked();
-    }
-
-    onChange();
-  };
-
-const resume = (
-  video: HTMLMediaElement,
-  onChange: () => void,
-  onBlocked: () => void = onChange
-) => {
-  // oxlint-disable-next-line promise/prefer-await-to-then -- play() rejects with a DOMException when a pause interrupts it or the browser blocks sound without a click; the frame loop asks again on the next tick
-  video.play().catch(rejectedPlay(onChange, onBlocked));
-};
-
 const unload = (video: HTMLMediaElement) => {
   video.pause();
   video.removeAttribute("src");
   video.load();
 };
 
-export class PreviewFrames implements FrameSource {
+export class PreviewFrames implements FrameSource, Playback {
+  readonly #clips: ClipVideos<HTMLVideoElement>;
   readonly #history = new Map<string, FrameRing<OffscreenCanvas>>();
   readonly #onChange: () => void;
   readonly #overlays = new Map<string, HTMLVideoElement>();
-  readonly #videos = new Map<string, HTMLVideoElement>();
   #music: HTMLAudioElement | undefined;
   #musicArgs: PreviewMusic | null = null;
   #filmUs = 0;
   #overlayUrls = new Map<string, string>();
   #playing = false;
-  #soundBlocked = false;
-  #sourceUrls = new Map<string, string>();
   #wantsHistory = false;
 
   constructor(onChange: () => void) {
     this.#onChange = onChange;
+    this.#clips = new ClipVideos({
+      make: (url) => makeVideo(url, false, onChange),
+      onChange,
+      unload,
+    });
   }
 
   setMedia(sources: readonly MediaUrl[], overlays: readonly MediaUrl[]) {
-    this.#sourceUrls = new Map(sources.map((entry) => [entry.key, entry.url]));
+    this.#clips.setUrls(
+      new Map(sources.map((entry) => [entry.key, entry.url]))
+    );
     this.#overlayUrls = new Map(
       overlays.map((entry) => [entry.key, entry.url])
     );
@@ -156,7 +139,7 @@ export class PreviewFrames implements FrameSource {
 
     audio.volume = level;
 
-    if (!playing || level <= 0 || this.#soundBlocked) {
+    if (!playing || level <= 0 || this.#clips.soundBlocked) {
       if (!audio.paused) {
         audio.pause();
       }
@@ -174,7 +157,7 @@ export class PreviewFrames implements FrameSource {
 
     if (audio.paused) {
       resume(audio, this.#onChange, () => {
-        this.#soundBlocked = true;
+        this.#clips.blockSound();
       });
     }
   }
@@ -191,12 +174,10 @@ export class PreviewFrames implements FrameSource {
 
   setPlaying(playing: boolean) {
     this.#playing = playing;
+    this.#clips.setPlaying(playing);
 
     if (!playing) {
-      for (const video of [
-        ...this.#videos.values(),
-        ...this.#overlays.values(),
-      ]) {
+      for (const video of this.#overlays.values()) {
         video.pause();
       }
 
@@ -204,107 +185,20 @@ export class PreviewFrames implements FrameSource {
     }
   }
 
-  #video(source: string): HTMLVideoElement | undefined {
-    const url = this.#sourceUrls.get(source);
-
-    return url === undefined ? url : this.#pooled(url);
-  }
-
-  #pooled(url: string) {
-    const video =
-      this.#videos.get(url) ?? makeVideo(url, false, this.#onChange);
-
-    this.#videos.delete(url);
-    this.#videos.set(url, video);
-
-    for (const [key, old] of this.#videos) {
-      if (this.#videos.size <= VIDEO_POOL) {
-        break;
-      }
-
-      unload(old);
-      this.#videos.delete(key);
-    }
-
-    return video;
-  }
-
   cue(segment: Segment, sourceUs: number) {
-    const video = this.#video(segment.source);
-
-    if (video === undefined) {
-      return;
-    }
-
-    const target = frameCentre(sourceUs);
-
-    if (!video.paused) {
-      video.pause();
-    }
-
-    if (Math.abs(video.currentTime - target) > SEEK_SLACK_S) {
-      video.currentTime = target;
-    }
+    this.#clips.cue(segment, sourceUs);
   }
 
-  #listen(video: HTMLVideoElement, gain: number) {
-    for (const other of this.#videos.values()) {
-      if (other !== video) {
-        other.muted = true;
-      }
-    }
-
-    const level = Math.max(0, Math.min(1, gain));
-    const muted = this.#soundBlocked || level <= 0;
-
-    if (video.muted !== muted) {
-      video.muted = muted;
-    }
-
-    video.volume = level;
-  }
-
-  advance(segment: Segment, sourceUs: number, gain = 0): number | undefined {
-    const video = this.#video(segment.source);
-
-    if (video === undefined) {
-      return undefined;
-    }
-
-    const wanted = sourceUs / 1_000_000;
-
-    this.#listen(video, gain);
-
-    if (video.paused) {
-      if (Math.abs(video.currentTime - wanted) > DRIFT_S) {
-        video.currentTime = wanted;
-      }
-
-      resume(video, this.#onChange, () => {
-        this.#soundBlocked = true;
-        video.muted = true;
-      });
-
-      return undefined;
-    }
-
-    if (video.readyState < READY || video.seeking) {
-      return undefined;
-    }
-
-    return Math.round(video.currentTime * 1_000_000);
+  advance(segment: Segment, sourceUs: number, gain = 0) {
+    return this.#clips.advance(segment, sourceUs, gain);
   }
 
   stop(segment: Segment) {
-    const url = this.#sourceUrls.get(segment.source);
-    const video = url === undefined ? undefined : this.#videos.get(url);
-
-    video?.pause();
+    this.#clips.stop(segment);
   }
 
   source(segment: Segment, sourceUs: number): HTMLVideoElement | undefined {
-    const url = this.#sourceUrls.get(segment.source);
-    const video = url === undefined ? url : this.#videos.get(url);
+    const video = this.#clips.find(segment);
     const ready = video !== undefined && video.readyState >= READY;
 
     if (ready && this.#wantsHistory) {
@@ -420,10 +314,9 @@ export class PreviewFrames implements FrameSource {
   }
 
   dispose() {
-    for (const video of [
-      ...this.#videos.values(),
-      ...this.#overlays.values(),
-    ]) {
+    this.#clips.dispose();
+
+    for (const video of this.#overlays.values()) {
       unload(video);
     }
 
@@ -432,7 +325,6 @@ export class PreviewFrames implements FrameSource {
       this.#music = undefined;
     }
 
-    this.#videos.clear();
     this.#overlays.clear();
 
     for (const ring of this.#history.values()) {
