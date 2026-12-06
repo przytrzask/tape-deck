@@ -9,10 +9,14 @@ import { Job } from "./jobs.js";
 export const OverlaySummary = Schema.Struct({
   blend: BlendMode.annotate({
     description:
-      "The blend mode this video is made for, from its file name (`_HardLight`, `_Multiply`, `_Overlay`, `_Lighten`, `_Alpha_Normal`); videos with transparency get NORMAL; without a hint, burns, flashes, leaks and dark (light-on-black) videos get SCREEN and bright ones MULTIPLY (measured on the thumbnail). Set it as the layer's `mode` param (the index in BLEND)",
+      "The blend mode this video is made for, from its file name (`_HardLight`, `_Multiply`, `_Overlay`, `_Lighten`, `_Alpha_Normal`); videos with transparency and green-screen videos get NORMAL; without a hint, burns, flashes, leaks and dark (light-on-black) videos get SCREEN and bright ones MULTIPLY (measured on the thumbnail). Set it as the layer's `mode` param (the index in BLEND)",
   }),
   folder: Schema.String.annotate({
     description: "The folder inside the asset folder that holds the video",
+  }),
+  greenScreen: Schema.Boolean.annotate({
+    description:
+      "The video is a green-screen element (much of its thumbnail is screen green), made to be keyed. Set the layer's `key` param to 1 (KEY GREEN) and its `mode` to NORMAL (6), so the green turns transparent instead of washing the film green",
   }),
   id: AssetId,
   name: Schema.String,
@@ -115,6 +119,11 @@ const VIGNETTE = /vignette/iu;
 const LIGHT_MATERIAL = /burn|flash|leak|flare/iu;
 
 export const BRIGHT_OVERLAY = 0.5;
+
+export const GREEN_SCREEN_SHARE = 0.1;
+
+export const isGreenScreen = (greenShare?: number) =>
+  greenShare !== undefined && greenShare >= GREEN_SCREEN_SHARE;
 
 export const blendHint = (
   assetId: string,

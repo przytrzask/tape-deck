@@ -7,8 +7,10 @@ import {
   addClip,
   createProject,
   listExports,
+  listOverlays,
   listVersions,
   setEffectParam,
+  setLook,
   setMusic,
   setSound,
   setTransition,
@@ -16,7 +18,15 @@ import {
   toggleEffect,
   trimClip,
 } from "@tape-deck/core";
-import { AssetId, Micros, ProjectId, clipIdOf } from "@tape-deck/domain";
+import {
+  AssetId,
+  KEY_GREEN,
+  Micros,
+  ProjectId,
+  clipIdOf,
+  setInstanceOverlay,
+  setInstanceParam,
+} from "@tape-deck/domain";
 import {
   FIXTURE_TRIP,
   FixtureFootage,
@@ -26,6 +36,7 @@ import {
   makeAlphaClip,
   makeColorClip,
   makeFlashClip,
+  makeGreenScreenClip,
   makeToneFile,
   regionColor,
   soundLevels,
@@ -58,6 +69,10 @@ const PERFORATION = "Film Perforations/16mm_Perf50D_Alpha_Normal.mov";
 
 const OPAQUE_SHARE = 0.25;
 
+const GREEN_SCREEN = "MixedMedia/stroke_anim.mp4";
+
+const CARD_SHARE = 0.25;
+
 const host = Layer.unwrap(
   Effect.gen(function* makeHost() {
     const fs = yield* FileSystem.FileSystem;
@@ -73,6 +88,16 @@ const host = Layer.unwrap(
       fps: 24,
       height: 360,
       opaqueShare: OPAQUE_SHARE,
+      seconds: 2,
+      width: 640,
+    });
+
+    yield* fs.makeDirectory(path.join(assetsDir, "MixedMedia"));
+    yield* makeGreenScreenClip(path.join(assetsDir, GREEN_SCREEN), {
+      cardColor: "magenta",
+      cardShare: CARD_SHARE,
+      fps: 25,
+      height: 360,
       seconds: 2,
       width: 640,
     });
@@ -352,6 +377,94 @@ describe.skipIf(!GPU_TESTS)("@gpu export with a transparent overlay", () => {
         expect(covered[2]).toBeGreaterThan(200);
 
         for (const channel of [...edge, ...open]) {
+          expect(channel).toBeGreaterThan(225);
+        }
+      }).pipe(Effect.scoped, Effect.provide(host))
+  );
+});
+
+const KEYED_ID = ProjectId.make("keyed-film");
+
+describe.skipIf(!GPU_TESTS)("@gpu export with a green-screen overlay", () => {
+  it.effect(
+    "KEY GREEN, suggested by listOverlays, turns the green of a green-screen overlay transparent: the clip shows where the green was and the card stays",
+    () =>
+      Effect.gen(function* exportsKeyed() {
+        const jobs = yield* JobQueue;
+
+        yield* listOverlays.handler({});
+
+        const thumbnails = yield* jobs.active("thumbnails", "overlays");
+
+        if (Option.isSome(thumbnails)) {
+          yield* jobs.await(thumbnails.value.id);
+        }
+
+        const summary = (yield* listOverlays.handler({})).find(
+          (overlay) => overlay.id === GREEN_SCREEN
+        );
+
+        expect(summary).toMatchObject({ blend: "NORMAL", greenScreen: true });
+
+        yield* createProject.handler({ id: KEYED_ID, name: "Keyed" });
+        yield* addClip.handler({
+          clipId: clipIdOf(FLASH_TRIP, WHITE_FILE),
+          projectId: KEYED_ID,
+        });
+
+        const layered = yield* toggleEffect.handler({
+          effectId: "overlay",
+          projectId: KEYED_ID,
+        });
+
+        const uid = layered.project.look.effects[0]?.uid ?? 0;
+
+        const keyed = setInstanceParam(
+          setInstanceOverlay(
+            layered.project.look,
+            uid,
+            Option.some(AssetId.make(GREEN_SCREEN)),
+            summary
+          ),
+          uid,
+          "opacity",
+          1
+        );
+
+        expect(keyed.effects[0]?.params).toMatchObject({
+          key: KEY_GREEN,
+          mode: 6,
+        });
+
+        yield* setLook.handler({ look: keyed, projectId: KEYED_ID });
+
+        const job = yield* startExport.handler({ projectId: KEYED_ID });
+        const finished = yield* JobQueue.use((queue) => queue.await(job.id));
+
+        expect(finished.message).toBeUndefined();
+        expect(finished.state).toBe("done");
+
+        const [exported] = yield* listExports.handler({ projectId: KEYED_ID });
+        const file = exported?.file ?? "";
+        const { height, width } = (yield* inspectMp4(file)).video;
+
+        const band = (from: number, to: number) =>
+          regionColor(file, {
+            frame: 15,
+            height: Math.round(height * 0.8),
+            width: Math.round(width * (to - from)),
+            x: Math.round(width * from),
+            y: Math.round(height * 0.1),
+          });
+
+        const card = yield* band(0.03, CARD_SHARE - 0.03);
+        const keyedOut = yield* band(CARD_SHARE + 0.05, 0.95);
+
+        expect(card[0]).toBeGreaterThan(200);
+        expect(card[1]).toBeLessThan(60);
+        expect(card[2]).toBeGreaterThan(200);
+
+        for (const channel of keyedOut) {
           expect(channel).toBeGreaterThan(225);
         }
       }).pipe(Effect.scoped, Effect.provide(host))

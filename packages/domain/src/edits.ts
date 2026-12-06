@@ -1,7 +1,13 @@
 import { Option, Result } from "effect";
 
 import { blendHint } from "./assets.js";
-import { EFFECT_PARAMS, blendIndex, defaultParams } from "./effects.js";
+import {
+  EFFECT_PARAMS,
+  KEY_GREEN,
+  KEY_OFF,
+  blendIndex,
+  defaultParams,
+} from "./effects.js";
 import type { BlendModeValue, EffectIdValue } from "./effects.js";
 import { EditRejected } from "./errors/edit-rejected.js";
 import { clipParts } from "./footage.js";
@@ -219,19 +225,32 @@ export const setInstanceEnabled = (
 ): LookValue =>
   mapInstance(look, uid, (instance) => ({ ...instance, enabled }));
 
+export interface OverlaySuggestion {
+  readonly blend: BlendModeValue;
+  readonly greenScreen?: boolean;
+}
+
+const suggestedParams = (suggested: OverlaySuggestion) =>
+  suggested.greenScreen === undefined
+    ? { mode: blendIndex(suggested.blend) }
+    : {
+        key: suggested.greenScreen ? KEY_GREEN : KEY_OFF,
+        mode: blendIndex(suggested.greenScreen ? "NORMAL" : suggested.blend),
+      };
+
 export const setInstanceOverlay = (
   look: LookValue,
   uid: number,
   overlay: Option.Option<AssetIdValue>,
-  mode?: BlendModeValue
+  suggested?: OverlaySuggestion
 ): LookValue =>
   mapInstance(look, uid, (instance) =>
-    mode === undefined
+    suggested === undefined
       ? { ...instance, overlay }
       : {
           ...instance,
           overlay,
-          params: { ...instance.params, mode: blendIndex(mode) },
+          params: { ...instance.params, ...suggestedParams(suggested) },
         }
   );
 

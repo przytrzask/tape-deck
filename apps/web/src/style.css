@@ -742,6 +742,20 @@ button.on {
   width: 100%;
 }
 
+.param.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.param.switch .lab {
+  margin-bottom: 0;
+}
+
+.param.switch button {
+  min-width: 52px;
+}
+
 .osource .filter {
   width: 100%;
   margin: 6px 0 4px;

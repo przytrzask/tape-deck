@@ -5,6 +5,7 @@ import {
   DataFolderFailed,
   Micros,
   blendHint,
+  isGreenScreen,
   isInstrumental,
   musicTitle,
 } from "@tape-deck/domain";
@@ -24,6 +25,7 @@ import {
   makeOverlayCopy,
   makeOverlayThumbnail,
   measureBrightness,
+  measureGreenShare,
   overlayCopyFile,
   overlayCopyPart,
   prepareMusicPreview,
@@ -434,11 +436,19 @@ export class Assets extends Context.Service<
             }).pipe(withSpawner);
           }
 
-          if (info.brightness === undefined && !info.alpha) {
+          if (
+            !info.alpha &&
+            (info.brightness === undefined || info.greenShare === undefined)
+          ) {
             const brightness =
-              yield* measureBrightness(output).pipe(withSpawner);
+              info.brightness ??
+              (yield* measureBrightness(output).pipe(withSpawner));
 
-            yield* saveInfo(assetId, { ...info, brightness });
+            const greenShare =
+              info.greenShare ??
+              (yield* measureGreenShare(output).pipe(withSpawner));
+
+            yield* saveInfo(assetId, { ...info, brightness, greenShare });
           }
         });
 
@@ -508,17 +518,25 @@ export class Assets extends Context.Service<
             });
 
             const brightness = Option.getOrUndefined(info)?.brightness;
+            const greenShare = Option.getOrUndefined(info)?.greenShare;
+            const greenScreen = !transparent && isGreenScreen(greenShare);
 
             const thumbnail = yield* exists(
               path.join(paths.overlayDir(id), OVERLAY_THUMBNAIL_FILE)
             );
 
             const measured =
-              thumbnail && (transparent || brightness !== undefined);
+              thumbnail &&
+              (transparent ||
+                (brightness !== undefined && greenShare !== undefined));
 
             const summary: OverlaySummaryValue = {
-              blend: transparent ? "NORMAL" : blendHint(id, brightness),
+              blend:
+                transparent || greenScreen
+                  ? "NORMAL"
+                  : blendHint(id, brightness),
               folder: parts.slice(0, -1).join("/"),
+              greenScreen,
               id: preview.assetId,
               name: parts.at(-1) ?? id,
               preview: preview.preview,

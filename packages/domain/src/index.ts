@@ -137,8 +137,12 @@ export {
   EFFECT_IDS,
   EFFECT_PARAMS,
   EffectId,
+  KEY_GREEN,
+  KEY_MODES,
+  KEY_OFF,
   blendIndex,
   defaultParams,
+  isParamShown,
   paramsSchema,
 } from "./effects.js";
 
@@ -267,7 +271,7 @@ export {
   toggleInLook,
 } from "./edits.js";
 
-export type { EditResult, SourceFrames } from "./edits.js";
+export type { EditResult, OverlaySuggestion, SourceFrames } from "./edits.js";
 
 export {
   OVERLAY_ASSETS,
@@ -283,11 +287,13 @@ export { filmTimeline, planProject } from "./film.js";
 
 export {
   BRIGHT_OVERLAY,
+  GREEN_SCREEN_SHARE,
   MusicPreview,
   MusicSummary,
   OverlayPreview,
   OverlaySummary,
   blendHint,
+  isGreenScreen,
   isInstrumental,
   musicTitle,
 } from "./assets.js";

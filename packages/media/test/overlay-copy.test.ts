@@ -5,6 +5,7 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 import {
   brightnessFrom,
   measureBrightness,
+  measureGreenShare,
   OVERLAY_EDGE,
   OVERLAY_FPS,
   hasAlpha,
@@ -16,7 +17,11 @@ import {
   overlayInfoFrom,
   probeOverlay,
 } from "../src/overlay-copy.js";
-import { makeAlphaClip, regionAlpha } from "../src/testing.js";
+import {
+  makeAlphaClip,
+  makeGreenScreenClip,
+  regionAlpha,
+} from "../src/testing.js";
 
 const Info = Schema.Struct({
   alpha: Schema.Boolean,
@@ -159,6 +164,69 @@ layer(NodeServices.layer, { excludeTestServices: true })(
           expect(yield* regionAlpha(copy, { ...region, x: 200 })).toBeLessThan(
             5
           );
+        })
+    );
+
+    real.effect(
+      "the screen-green share of a thumbnail counts the green-screen area and not grass, leaves or a green-tinted matte",
+      () =>
+        Effect.gen(function* measuresGreen() {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const dir = yield* fs.makeTempDirectoryScoped();
+
+          const shareOf = (
+            name: string,
+            clip: { readonly background?: string; readonly cardShare: number }
+          ) =>
+            Effect.gen(function* shareOfClip() {
+              const source = path.join(dir, `${name}.mp4`);
+              const thumbnail = path.join(dir, `${name}.jpg`);
+
+              yield* makeGreenScreenClip(source, {
+                ...clip,
+                cardColor: "white",
+                fps: 24,
+                height: 180,
+                seconds: 1,
+                width: 320,
+              });
+              yield* makeOverlayThumbnail({
+                info: yield* probeOverlay(source),
+                input: source,
+                output: thumbnail,
+              });
+
+              return yield* measureGreenShare(thumbnail);
+            });
+
+          expect(yield* shareOf("screen", { cardShare: 0.25 })).toBeCloseTo(
+            0.75,
+            1
+          );
+          expect(yield* shareOf("card", { cardShare: 0.95 })).toBeLessThan(0.1);
+
+          for (const [name, background] of [
+            ["grass", "0x3C8C28"],
+            ["sunlit-leaves", "0x78C83C"],
+            ["matte", "0x1E6E1E"],
+            ["lime", "0xA0DC50"],
+          ] as const) {
+            expect(
+              yield* shareOf(name, { background, cardShare: 0 }),
+              name
+            ).toBeLessThan(0.01);
+          }
+
+          for (const [name, background] of [
+            ["pure-green", "0x00FF00"],
+            ["chroma-green", "0x00B140"],
+          ] as const) {
+            expect(
+              yield* shareOf(name, { background, cardShare: 0 }),
+              name
+            ).toBeGreaterThan(0.9);
+          }
         })
     );
   }

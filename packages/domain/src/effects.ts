@@ -41,11 +41,18 @@ export type BlendModeValue = typeof BlendMode.Type;
 
 export const blendIndex = (mode: BlendModeValue) => BLEND_MODES.indexOf(mode);
 
+export const KEY_MODES = ["OFF", "GREEN"] as const;
+
+export const KEY_OFF = 0;
+
+export const KEY_GREEN = 1;
+
 export interface RangeParam {
   readonly key: string;
   readonly label: string;
   readonly max: number;
   readonly min: number;
+  readonly onlyWith?: string;
   readonly step: number;
   readonly type: "range";
   readonly value: number;
@@ -65,8 +72,12 @@ const range = (
   key: string,
   label: string,
   [min, max, step]: readonly [number, number, number],
-  value: number
-): RangeParam => ({ key, label, max, min, step, type: "range", value });
+  value: number,
+  onlyWith?: string
+): RangeParam =>
+  onlyWith === undefined
+    ? { key, label, max, min, step, type: "range", value }
+    : { key, label, max, min, onlyWith, step, type: "range", value };
 
 const select = (
   key: string,
@@ -124,6 +135,10 @@ export const EFFECT_PARAMS: Readonly<
     select("mode", "BLEND", BLEND_MODES),
     range("opacity", "OPACITY", [0, 1, 0.01], 0.8),
     range("speed", "SPEED", [0.25, 2, 0.05], 1),
+    select("key", "KEY GREEN", KEY_MODES),
+    range("similarity", "KEY THRESHOLD", [0, 1, 0.01], 0.4, "key"),
+    range("softness", "KEY SOFTNESS", [0, 0.5, 0.01], 0.08, "key"),
+    range("spill", "SPILL CLEANUP", [0, 0.5, 0.01], 0.1, "key"),
   ],
   "scan-processor": [
     range("spacing", "LINE SPACING", [2, 24, 1], 6),
@@ -174,3 +189,11 @@ export const paramsSchema = (effectId: EffectIdValue) =>
       EFFECT_PARAMS[effectId].map((param) => [param.key, paramValue(param)])
     )
   );
+
+export const isParamShown = (
+  param: ParamSpec,
+  params: Readonly<Record<string, number>>
+) =>
+  param.type === "select" ||
+  param.onlyWith === undefined ||
+  (params[param.onlyWith] ?? 0) !== 0;

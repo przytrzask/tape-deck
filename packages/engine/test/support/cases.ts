@@ -58,6 +58,30 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
     ],
   },
   {
+    id: "overlay-key-off",
+    label: "OVERLAY LAYER · green screen, KEY GREEN off",
+    origin: "engine",
+    steps: [
+      {
+        effectId: "overlay",
+        overlay: "fixture-greenscreen",
+        params: { mode: 6, opacity: 1 },
+      },
+    ],
+  },
+  {
+    id: "overlay-key-green",
+    label: "OVERLAY LAYER · green screen, KEY GREEN on",
+    origin: "engine",
+    steps: [
+      {
+        effectId: "overlay",
+        overlay: "fixture-greenscreen",
+        params: { key: 1, mode: 6, opacity: 1 },
+      },
+    ],
+  },
+  {
     id: "overlay-lighten",
     label: "OVERLAY LAYER · LIGHTEN",
     origin: "engine",

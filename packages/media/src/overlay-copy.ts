@@ -28,6 +28,9 @@ export const OverlayInfo = Schema.Struct({
   ),
   codec: Schema.String,
   durationUs: Schema.Int,
+  greenShare: Schema.optionalKey(
+    Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 }))
+  ),
   height: Schema.Int,
   width: Schema.Int,
 });
@@ -314,36 +317,70 @@ export const brightnessFrom = (text: string) => {
     : undefined;
 };
 
-export const brightnessCommand = (image: string) =>
+const meanLumaCommand = (image: string, filter: string) =>
   ChildProcess.make("ffmpeg", [
     "-v",
     "error",
     "-i",
     image,
     "-vf",
-    "format=yuvj420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+    `${filter}format=yuvj420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`,
     "-f",
     "null",
     "-",
   ]);
 
-export const measureBrightness = Effect.fn("Media.measureBrightness")(
-  function* measureBrightness(image: string) {
+export const brightnessCommand = (image: string) => meanLumaCommand(image, "");
+
+export const SCREEN_GREEN_LEVEL = 160;
+
+export const SCREEN_GREEN_MARGIN = 110;
+
+const screenGreenMask = `255*gte(g(X\\,Y)\\,${SCREEN_GREEN_LEVEL})*gte(g(X\\,Y)-max(r(X\\,Y)\\,b(X\\,Y))\\,${SCREEN_GREEN_MARGIN})`;
+
+export const greenShareCommand = (image: string) =>
+  meanLumaCommand(
+    image,
+    `format=rgb24,geq=r='${screenGreenMask}':g='${screenGreenMask}':b='${screenGreenMask}',`
+  );
+
+const measureMean = (
+  image: string,
+  command: ChildProcess.Command,
+  what: string
+) => {
+  const failed = (message: string) =>
+    new MediaFailed({
+      file: image,
+      message: `ffmpeg could not measure the ${what} of ${image}: ${message}. Fix: check that the thumbnail is a complete JPEG and that ffmpeg is on PATH.`,
+      tool: "ffmpeg",
+    });
+
+  return Effect.gen(function* measureMeanEffect() {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-    const failed = (message: string) =>
-      new MediaFailed({
-        file: image,
-        message: `ffmpeg could not measure the brightness of ${image}: ${message}. Fix: check that the thumbnail is a complete JPEG and that ffmpeg is on PATH.`,
-        tool: "ffmpeg",
-      });
-
     const text = yield* spawner
-      .string(brightnessCommand(image), { includeStderr: false })
+      .string(command, { includeStderr: false })
       .pipe(Effect.mapError((cause) => failed(cause.message)));
 
     return yield* Effect.fromNullishOr(brightnessFrom(text)).pipe(
       Effect.mapError(() => failed("signalstats printed no mean luma"))
+    );
+  });
+};
+
+export const measureBrightness = Effect.fn("Media.measureBrightness")(
+  function* measureBrightness(image: string) {
+    return yield* measureMean(image, brightnessCommand(image), "brightness");
+  }
+);
+
+export const measureGreenShare = Effect.fn("Media.measureGreenShare")(
+  function* measureGreenShare(image: string) {
+    return yield* measureMean(
+      image,
+      greenShareCommand(image),
+      "screen-green share"
     );
   }
 );

@@ -3,6 +3,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import {
+  GREEN_SCREEN_CARD,
+  SCREEN_GREEN,
+  greenScreenCard,
+} from "../src/frames.ts";
+import {
   FIXTURE,
   GOLDEN_CASES,
   TRANSITION_CASES,
@@ -55,6 +60,19 @@ const magentaPixels = (shot: Rgba) => {
 
   return count;
 };
+
+const pixelAt = (shot: Rgba, x: number, y: number) => {
+  const at = (y * shot.width + x) * 4;
+
+  return [shot.data[at] ?? 0, shot.data[at + 1] ?? 0, shot.data[at + 2] ?? 0];
+};
+
+const isScreenGreen = (pixel: readonly number[]) =>
+  pixel.every(
+    (value, channel) => Math.abs(value - (SCREEN_GREEN[channel] ?? 0)) <= 2
+  );
+
+const GREEN_SCREEN = "fixture-greenscreen";
 
 describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
   it.layer(Layer.merge(Harness.layer(), NodeServices.layer))(
@@ -169,6 +187,95 @@ describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
               expect(magentaPixels(perforated)).toBeLessThanOrEqual(
                 magentaPixels(plain)
               );
+            }
+          })
+      );
+
+      test.effect(
+        "KEY GREEN shows the picture wherever the overlay is screen green and keeps the card; without it the green covers the picture",
+        () =>
+          Effect.gen(function* keysGreen() {
+            const harness = yield* Harness;
+            const frame = 45;
+
+            const [plain] = yield* harness.render({
+              frames: [frame],
+              steps: [],
+            });
+
+            const layer = (key: number) =>
+              harness.render({
+                frames: [frame],
+                steps: [
+                  {
+                    effectId: "overlay",
+                    overlay: GREEN_SCREEN,
+                    params: { key, mode: 6, opacity: 1 },
+                  },
+                ],
+              });
+
+            const [keyed] = yield* layer(1);
+            const [unkeyed] = yield* layer(0);
+
+            expect(plain).toBeDefined();
+            expect(keyed).toBeDefined();
+            expect(unkeyed).toBeDefined();
+
+            if (
+              plain !== undefined &&
+              keyed !== undefined &&
+              unkeyed !== undefined
+            ) {
+              const card = greenScreenCard(plain.width, plain.height, frame);
+              const margin = 3;
+              let checked = 0;
+              let notPicture = 0;
+              let notGreen = 0;
+              let notCard = 0;
+
+              for (let y = 0; y < plain.height; y += 1) {
+                for (let x = 0; x < plain.width; x += 1) {
+                  const outside =
+                    x < card.left - margin ||
+                    x >= card.right + margin ||
+                    y < card.top - margin ||
+                    y >= card.bottom + margin;
+
+                  const inside =
+                    x > card.left + margin &&
+                    x < card.right - margin - 1 &&
+                    y > card.top + margin &&
+                    y < card.bottom - margin - 1;
+
+                  if (outside) {
+                    checked += 1;
+                    notPicture +=
+                      worstChannelGap(
+                        [pixelAt(keyed, x, y)],
+                        [pixelAt(plain, x, y)]
+                      ) > 1
+                        ? 1
+                        : 0;
+                    notGreen += isScreenGreen(pixelAt(unkeyed, x, y)) ? 0 : 1;
+                  }
+
+                  if (inside) {
+                    notCard +=
+                      worstChannelGap(
+                        [pixelAt(keyed, x, y)],
+                        [[...GREEN_SCREEN_CARD]]
+                      ) > 2
+                        ? 1
+                        : 0;
+                  }
+                }
+              }
+
+              expect(notPicture, "keyed green shows the picture").toBe(0);
+              expect(notGreen, "unkeyed green covers the picture").toBe(0);
+              expect(notCard, "the card stays opaque").toBe(0);
+              expect(checked).toBeGreaterThan(plain.width * plain.height * 0.5);
             }
           })
       );

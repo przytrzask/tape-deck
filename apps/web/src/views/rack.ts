@@ -4,6 +4,7 @@ import {
   PRESET_NAMES,
   effectsIn,
   findInstance,
+  isParamShown,
   moveInstance,
   removeInstance,
   resetInstance,
@@ -46,6 +47,7 @@ export const overlayMatches = (
     overlay.name,
     overlay.blend,
     overlay.transparent ? "alpha transparent" : "",
+    overlay.greenScreen ? "key green screen" : "",
   ]
     .join(" ")
     .toLowerCase();
@@ -324,7 +326,43 @@ const decimals = (param: ParamSpec) => {
   return param.step < 0.1 ? 2 : 1;
 };
 
+const isSwitch = (param: ParamSpec) =>
+  param.type === "select" &&
+  param.options.length === 2 &&
+  param.options[0] === "OFF";
+
+const switchRow = (h: H, instance: EffectInstanceValue, param: ParamSpec) => {
+  const on = (instance.params[param.key] ?? param.value) !== 0;
+
+  return h.div
+    .key(param.key)
+    .class("param switch")
+    .children(
+      h.span.class("lab").children(h.span(param.label)),
+      h.button
+        .attr("type", "button")
+        .attr("aria-label", param.label)
+        .attr("aria-pressed", on ? "true" : "false")
+        .class(on ? "on" : "")
+        .on(
+          "click",
+          edit(
+            Edits.SetEffectParam.make({
+              key: param.key,
+              uid: instance.uid,
+              value: on ? 0 : 1,
+            })
+          )
+        )
+        .children(on ? "ON" : "OFF")
+    );
+};
+
 const paramRow = (h: H, instance: EffectInstanceValue, param: ParamSpec) => {
+  if (isSwitch(param)) {
+    return switchRow(h, instance, param);
+  }
+
   const value = instance.params[param.key] ?? param.value;
   const id = `param-${instance.uid}-${param.key}`;
 
@@ -403,7 +441,12 @@ const overlayThumb = (h: H, overlay: OverlaySummaryValue | undefined) =>
         .class("othumb");
 
 const overlayTags = (overlay: OverlaySummaryValue) =>
-  [overlay.blend, overlay.transparent ? "ALPHA" : "", overlay.folder]
+  [
+    overlay.blend,
+    overlay.transparent ? "ALPHA" : "",
+    overlay.greenScreen ? "KEY" : "",
+    overlay.folder,
+  ]
     .filter((part) => part !== "")
     .join(" · ");
 
@@ -430,7 +473,7 @@ const overlayPicker = (
               scope.look,
               instance.uid,
               decodeAsset(overlay.id),
-              overlay.blend
+              overlay
             )
       )
     );
@@ -538,9 +581,9 @@ export const paramsPanel = (
     h.h2.class("hdr").children(effectLabel(instance.effectId)),
     instance.effectId === "overlay" &&
       overlayPicker(h, scope, instance, overlays),
-    EFFECT_PARAMS[instance.effectId].map((param) =>
-      paramRow(h, instance, param)
-    ),
+    EFFECT_PARAMS[instance.effectId]
+      .filter((param) => isParamShown(param, instance.params))
+      .map((param) => paramRow(h, instance, param)),
     h.div.class("pbtns").children(
       h.button
         .attr("type", "button")

@@ -1,8 +1,12 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { AssetId } from "@tape-deck/domain";
-import { probeOverlay } from "@tape-deck/media";
-import { makeAlphaClip, makeColorClip } from "@tape-deck/media/testing";
+import { OverlayInfo, probeOverlay } from "@tape-deck/media";
+import {
+  makeAlphaClip,
+  makeColorClip,
+  makeGreenScreenClip,
+} from "@tape-deck/media/testing";
 import { Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -30,6 +34,10 @@ const PERFORATION = "Film Perforations/16mm_Perf50D_Alpha_Normal.mov";
 
 const SPROCKETS = "Film Perforations/Sprockets.mov";
 
+const STROKE = "EZCO-MixedMedia/Templates/S7/Assets/stroke_anim.mp4";
+
+const GRASS = "EZCO-Gritty-HD/Textures/Grass.mp4";
+
 const host = Layer.unwrap(
   Effect.gen(function* makeHost() {
     const fs = yield* FileSystem.FileSystem;
@@ -49,6 +57,7 @@ const host = Layer.unwrap(
       ["EZCO-MixedMedia/Templates/S1/Source Footage.mp4", "0x205020"],
       ["EZCO-MixedMedia/Tutorial/MXM_Tutorial (Install).mp4", "0x202050"],
       ["EZCO-8mmGrain02-4K/Premiere/Placeholder.mp4", "0x502020"],
+      [GRASS, "0x3C8C28"],
     ];
 
     for (const [id, color] of opaque) {
@@ -61,6 +70,16 @@ const host = Layer.unwrap(
         width: 160,
       });
     }
+
+    yield* fs.makeDirectory(path.dirname(at(STROKE)), { recursive: true });
+    yield* makeGreenScreenClip(at(STROKE), {
+      cardColor: "black",
+      cardShare: 0.2,
+      fps: 24,
+      height: 90,
+      seconds: 1,
+      width: 160,
+    });
 
     yield* fs.makeDirectory(path.dirname(at(GRAIN_COPY)), { recursive: true });
     yield* fs.copyFile(at(GRAIN), at(GRAIN_COPY));
@@ -138,8 +157,10 @@ describe("the overlay index", () => {
             "EZCO-Gritty-HD/Elements/EZCO-Overlay20-Matte.mp4",
             "EZCO-Gritty-HD/Film Flashes/EZCO-Flash01.mp4",
             "Film Burns/Burn01.mp4",
+            GRASS,
             PERFORATION,
             SPROCKETS,
+            STROKE,
           ].toSorted()
         );
 
@@ -185,12 +206,68 @@ describe("the overlay index", () => {
         expect(
           later.get("EZCO-Gritty-HD/Film Flashes/EZCO-Flash01.mp4")?.blend
         ).toBe("SCREEN");
+        expect(later.get(STROKE)).toMatchObject({
+          blend: "NORMAL",
+          greenScreen: true,
+          transparent: false,
+        });
+        expect(
+          [...later.values()].flatMap((overlay) =>
+            overlay.greenScreen ? [overlay.id] : []
+          )
+        ).toEqual([STROKE]);
         expect(later.get(SPROCKETS)).toMatchObject({
           blend: "NORMAL",
           thumbnailUrl:
             "/media/overlays/Film%20Perforations/Sprockets.mov/thumb.jpg",
           transparent: true,
         });
+
+        const strokeInfo = path.join(
+          dataDir,
+          "cache",
+          "media",
+          "overlays",
+          ...STROKE.split("/"),
+          "info.json"
+        );
+
+        const { assetsDir } = yield* TapeDeckConfig;
+
+        const beforeKeying = yield* probeOverlay(
+          path.join(
+            Option.getOrElse(assetsDir, () => ""),
+            ...STROKE.split("/")
+          )
+        );
+
+        yield* fs.writeFileString(
+          strokeInfo,
+          yield* Schema.encodeEffect(Schema.fromJsonString(OverlayInfo))({
+            ...beforeKeying,
+            brightness: 0.6,
+          })
+        );
+
+        const stale = byId(yield* listOverlays.handler({}));
+
+        expect(stale.get(STROKE)?.thumbnailUrl).toBeUndefined();
+
+        const remeasure = yield* jobs.active("thumbnails", "overlays");
+
+        if (Option.isSome(remeasure)) {
+          expect((yield* jobs.await(remeasure.value.id)).state).toBe("done");
+        }
+
+        expect(Option.isSome(remeasure)).toBe(true);
+
+        const rescanned = byId(yield* listOverlays.handler({}));
+
+        expect(rescanned.get(STROKE)).toMatchObject({
+          blend: "NORMAL",
+          greenScreen: true,
+        });
+        expect(rescanned.get(STROKE)?.thumbnailUrl).toBeDefined();
 
         const assets = yield* Assets;
 

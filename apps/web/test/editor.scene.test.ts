@@ -105,11 +105,16 @@ const PERFORATION = AssetId.make(
   "EZCO-DirtyLetterboxes2-HD/Film Perforations/16mm_Perf50D_Alpha_Normal.mov"
 );
 
+const STROKE = AssetId.make(
+  "EZCO-MixedMedia/Templates/AE Templates/S7 (AE)/stroke_anim.mp4"
+);
+
 const OVERLAY_LIST: readonly OverlaySummaryValue[] = [
   {
     blend: "HARD LIGHT",
     folder: "EZCO-8mmGrain/16x9",
     id: AssetId.make("EZCO-8mmGrain/16x9/8mmGrain_16x9_HardLight.mp4"),
+    greenScreen: false,
     name: "8mmGrain_16x9_HardLight.mp4",
     preview: "none",
     thumbnailUrl:
@@ -119,6 +124,7 @@ const OVERLAY_LIST: readonly OverlaySummaryValue[] = [
   {
     blend: "NORMAL",
     folder: "EZCO-DirtyLetterboxes2-HD/Film Perforations",
+    greenScreen: false,
     id: PERFORATION,
     name: "16mm_Perf50D_Alpha_Normal.mov",
     preview: "none",
@@ -127,10 +133,20 @@ const OVERLAY_LIST: readonly OverlaySummaryValue[] = [
   {
     blend: "SCREEN",
     folder: "Film Burns",
+    greenScreen: false,
     id: AssetId.make("Film Burns/Burn05.mov"),
     name: "Burn05.mov",
     preview: "ready",
     previewUrl: "/media/overlays/Film%20Burns/Burn05.mov/overlay.mp4",
+    transparent: false,
+  },
+  {
+    blend: "NORMAL",
+    folder: "EZCO-MixedMedia/Templates/AE Templates/S7 (AE)",
+    greenScreen: true,
+    id: STROKE,
+    name: "stroke_anim.mp4",
+    preview: "none",
     transparent: false,
   },
 ];
@@ -168,12 +184,9 @@ describe("Editor", () => {
 
         const picked = {
           ...layered,
-          look: setInstanceOverlay(
-            layered.look,
-            1,
-            Option.some(PERFORATION),
-            "NORMAL"
-          ),
+          look: setInstanceOverlay(layered.look, 1, Option.some(PERFORATION), {
+            blend: "NORMAL",
+          }),
         };
 
         s.loaded("music", [])
@@ -191,7 +204,7 @@ describe("Editor", () => {
           )
           .expectMount(ChosenInView({ chosen: "" }))
           .expect(overlayButtons)
-          .toHaveCount(4)
+          .toHaveCount(5)
           .type(HtmlLocator.label("SOURCE"), "perf alpha")
           .expect(overlayButtons)
           .toHaveCount(1)
@@ -204,6 +217,100 @@ describe("Editor", () => {
           .toHaveAttribute("aria-pressed", "true")
           .expect(HtmlLocator.role("combobox", { name: "BLEND" }))
           .toHaveValue("6");
+      })
+  );
+
+  it.effect(
+    "picking a green-screen video (tagged KEY) turns KEY GREEN on at NORMAL and shows the key tuning; switching it off hides the tuning",
+    () =>
+      Effect.gen(function* picksGreenScreen() {
+        const layered = toggleEffect(withClip, {
+          effectId: "overlay",
+          overlay: AssetId.make("Film Burns/Burn05.mov"),
+        });
+
+        const s = yield* HtmlScene.make(EditorNoDeps, { projectId });
+        const stroke = OVERLAY_LIST.find((overlay) => overlay.id === STROKE);
+
+        const picked = {
+          ...layered,
+          look: setInstanceOverlay(
+            layered.look,
+            1,
+            Option.some(STROKE),
+            stroke
+          ),
+        };
+
+        const keySwitch = Locator.inside(
+          parameters,
+          HtmlLocator.role("button", { name: "KEY GREEN" })
+        );
+
+        const threshold = HtmlLocator.role("slider", {
+          name: /^KEY THRESHOLD/u,
+        });
+
+        const strokeButton = Locator.inside(
+          overlayList,
+          HtmlLocator.role("button", { name: /stroke_anim/u })
+        );
+
+        s.loaded("music", [])
+          .loaded("overlays", OVERLAY_LIST)
+          .resolve(LoadProject, snapshotOf(layered))
+          .expectMount(stageOf(layered))
+          .mounted(TrackWidth, 1000)
+          .click(
+            Locator.inside(
+              chips,
+              HtmlLocator.role("button", { name: /^011 OVERLAY LAYER/u })
+            )
+          )
+          .expectMount(ChosenInView({ chosen: "Film Burns/Burn05.mov" }))
+          .expect(keySwitch)
+          .toHaveAttribute("aria-pressed", "false")
+          .expect(threshold)
+          .toHaveCount(0)
+          .type(HtmlLocator.label("SOURCE"), "key")
+          .expect(overlayButtons)
+          .toHaveCount(1)
+          .expect(strokeButton)
+          .toHaveText(/NORMAL · KEY/u)
+          .click(strokeButton)
+          .resolve(
+            sendCommand(projectId, Edits.SetLook.make({ look: picked.look })),
+            snapshotOf({ ...picked, revision: Revision.make(3) })
+          )
+          .expect(keySwitch)
+          .toHaveAttribute("aria-pressed", "true")
+          .expect(keySwitch)
+          .toHaveText("ON")
+          .expect(threshold)
+          .toHaveCount(1)
+          .expect(HtmlLocator.role("combobox", { name: "BLEND" }))
+          .toHaveValue("6")
+          .click(keySwitch)
+          .resolve(
+            sendCommand(
+              projectId,
+              Edits.SetEffectParam.make({ key: "key", uid: 1, value: 0 })
+            ),
+            snapshotOf({
+              ...picked,
+              look: {
+                effects: picked.look.effects.map((effect) => ({
+                  ...effect,
+                  params: { ...effect.params, key: 0 },
+                })),
+              },
+              revision: Revision.make(4),
+            })
+          )
+          .expect(keySwitch)
+          .toHaveAttribute("aria-pressed", "false")
+          .expect(threshold)
+          .toHaveCount(0);
       })
   );
 

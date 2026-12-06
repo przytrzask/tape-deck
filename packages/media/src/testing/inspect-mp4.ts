@@ -384,6 +384,42 @@ export const makeAlphaClip = (target: string, clip: AlphaClip) =>
     target,
   ]);
 
+export interface GreenScreenClip {
+  readonly background?: string;
+  readonly cardColor: string;
+  readonly cardShare: number;
+  readonly fps: number;
+  readonly height: number;
+  readonly seconds: number;
+  readonly width: number;
+}
+
+export const SCREEN_GREEN_HEX = "0x50E640";
+
+export const makeGreenScreenClip = (target: string, clip: GreenScreenClip) =>
+  run("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `color=c=${clip.background ?? SCREEN_GREEN_HEX}:s=${clip.width}x${clip.height}:r=${clip.fps}:d=${clip.seconds}`,
+    ...(clip.cardShare > 0
+      ? [
+          "-vf",
+          `drawbox=x=0:y=0:w=iw*${clip.cardShare}:h=ih:color=${clip.cardColor}:t=fill`,
+        ]
+      : []),
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-f",
+    "mp4",
+    target,
+  ]);
+
 export interface Region {
   readonly frame: number;
   readonly height: number;

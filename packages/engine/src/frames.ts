@@ -214,6 +214,84 @@ const paintPerforation = (width: number, height: number, frame: number) => {
   return new ImageData(data, width, height);
 };
 
+const GREEN_SCREEN_ASSET = /green/iu;
+
+export const isGreenScreenFixture = (asset: string) =>
+  GREEN_SCREEN_ASSET.test(asset);
+
+export const SCREEN_GREEN: readonly [number, number, number] = [80, 230, 64];
+
+export const GREEN_SCREEN_CARD: readonly [number, number, number] = [
+  250, 246, 236,
+];
+
+export const greenScreenCard = (
+  width: number,
+  height: number,
+  frame: number
+) => {
+  const left = Math.round(width * (0.1 + 0.55 * (((frame * 7) % 60) / 59)));
+
+  return {
+    bottom: Math.round(height * 0.7),
+    left,
+    right: left + Math.round(width * 0.3),
+    top: Math.round(height * 0.3),
+  };
+};
+
+const paintGreenScreen = (width: number, height: number, frame: number) => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  const card = greenScreenCard(width, height, frame);
+  const border = Math.max(1, Math.round(width * 0.008));
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+
+      const inside =
+        x >= card.left && x < card.right && y >= card.top && y < card.bottom;
+
+      const edge =
+        inside &&
+        (x < card.left + border ||
+          x >= card.right - border ||
+          y < card.top + border ||
+          y >= card.bottom - border);
+
+      let colour = SCREEN_GREEN;
+
+      if (inside) {
+        colour = edge ? [16, 16, 16] : GREEN_SCREEN_CARD;
+      }
+
+      const [red, green, blue] = colour;
+      data[at] = red;
+      data[at + 1] = green;
+      data[at + 2] = blue;
+      data[at + 3] = 255;
+    }
+  }
+
+  return new ImageData(data, width, height);
+};
+
+const paintFixtureOverlay = (
+  asset: string,
+  options: TestFramesOptions,
+  frame: number
+) => {
+  if (isTransparentFixture(asset)) {
+    return paintPerforation(options.width, options.height, frame);
+  }
+
+  if (isGreenScreenFixture(asset)) {
+    return paintGreenScreen(options.width, options.height, frame);
+  }
+
+  return paintOverlay(options.width, options.height, frame, assetSeed(asset));
+};
+
 export const createTestFrames = (options: TestFramesOptions) => {
   const overlayFrames = options.overlayFrames ?? 60;
   const sources = new FrameRing<ImageData>(96);
@@ -251,9 +329,7 @@ export const createTestFrames = (options: TestFramesOptions) => {
         return cached;
       }
 
-      const painted = isTransparentFixture(asset)
-        ? paintPerforation(options.width, options.height, frame)
-        : paintOverlay(options.width, options.height, frame, assetSeed(asset));
+      const painted = paintFixtureOverlay(asset, options, frame);
 
       ring.put(frame, painted);
 

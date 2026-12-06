@@ -17,7 +17,14 @@ export {
 
 export type { EffectDef, EffectKind, Pass, Preset } from "./effects/index.js";
 
-export { createTestFrames, isTransparentFixture } from "./frames.js";
+export {
+  GREEN_SCREEN_CARD,
+  SCREEN_GREEN,
+  createTestFrames,
+  greenScreenCard,
+  isGreenScreenFixture,
+  isTransparentFixture,
+} from "./frames.js";
 
 export type { FrameSource, TestFramesOptions } from "./frames.js";
 
