@@ -59,6 +59,7 @@ const makeVideo = (url: string, loop: boolean, onChange: () => void) => {
   video.crossOrigin = "anonymous";
   video.addEventListener("seeked", onChange);
   video.addEventListener("loadeddata", onChange);
+  video.addEventListener("error", onChange);
   video.src = url;
 
   return video;
@@ -189,6 +190,10 @@ export class PreviewFrames implements FrameSource, Playback {
     this.#clips.cue(segment, sourceUs);
   }
 
+  ready(segment: Segment) {
+    return this.#clips.ready(segment);
+  }
+
   advance(segment: Segment, sourceUs: number, gain = 0) {
     return this.#clips.advance(segment, sourceUs, gain);
   }
@@ -199,13 +204,16 @@ export class PreviewFrames implements FrameSource, Playback {
 
   source(segment: Segment, sourceUs: number): HTMLVideoElement | undefined {
     const video = this.#clips.find(segment);
-    const ready = video !== undefined && video.readyState >= READY;
 
-    if (ready && this.#wantsHistory) {
+    if (
+      video !== undefined &&
+      video.readyState >= READY &&
+      this.#wantsHistory
+    ) {
       this.#remember(segment.source, sourceUs, video);
     }
 
-    return ready ? video : undefined;
+    return this.#clips.frame(segment);
   }
 
   #ring(source: string) {

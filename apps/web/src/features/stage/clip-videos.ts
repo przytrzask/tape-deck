@@ -9,10 +9,11 @@ export const DRIFT_S = 0.25;
 
 export const READY = 2;
 
-const VIDEO_POOL = 6;
+export const VIDEO_POOL = 3;
 
 export interface PlaybackVideo {
   currentTime: number;
+  readonly error: object | null;
   muted: boolean;
   readonly paused: boolean;
   readonly pause: () => void;
@@ -29,6 +30,7 @@ export interface Playback {
     gain?: number
   ) => number | undefined;
   readonly cue: (segment: Segment, sourceUs: number) => void;
+  readonly ready: (segment: Segment) => boolean;
   readonly setPlaying: (playing: boolean) => void;
   readonly stop: (segment: Segment) => void;
 }
@@ -64,6 +66,7 @@ export interface ClipVideoHooks<V extends PlaybackVideo> {
 export class ClipVideos<V extends PlaybackVideo> implements Playback {
   readonly #hooks: ClipVideoHooks<V>;
   readonly #videos = new Map<string, V>();
+  #shown: V | undefined;
   #soundBlocked = false;
   #urls = new Map<string, string>();
 
@@ -97,6 +100,33 @@ export class ClipVideos<V extends PlaybackVideo> implements Playback {
     return found === undefined ? found : this.#videos.get(found.slot);
   }
 
+  ready(segment: Segment) {
+    if (this.#slot(segment) === undefined) {
+      return true;
+    }
+
+    const video = this.find(segment);
+
+    return (
+      video !== undefined &&
+      (video.error !== null || (video.readyState >= READY && !video.seeking))
+    );
+  }
+
+  frame(segment: Segment): V | undefined {
+    const video = this.find(segment);
+
+    if (video !== undefined && video.readyState >= READY) {
+      this.#shown = video;
+
+      return video;
+    }
+
+    const held = this.#shown;
+
+    return held !== undefined && held.readyState >= READY ? held : undefined;
+  }
+
   #video(segment: Segment): V | undefined {
     const found = this.#slot(segment);
 
@@ -116,6 +146,10 @@ export class ClipVideos<V extends PlaybackVideo> implements Playback {
 
       this.#hooks.unload(old);
       this.#videos.delete(slot);
+
+      if (old === this.#shown) {
+        this.#shown = undefined;
+      }
     }
 
     return video;
@@ -205,5 +239,6 @@ export class ClipVideos<V extends PlaybackVideo> implements Playback {
     }
 
     this.#videos.clear();
+    this.#shown = undefined;
   }
 }

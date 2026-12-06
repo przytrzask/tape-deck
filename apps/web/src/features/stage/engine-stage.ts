@@ -107,6 +107,7 @@ interface PlaybackState {
   drawn: number;
   drawMs: number;
   lastPlayheadAt: number;
+  pictured: boolean;
   playheadUs: number;
   playing: boolean;
 }
@@ -117,6 +118,7 @@ export const startPlayback = (args: Args): PlaybackState => ({
   drawn: 0,
   drawMs: 0,
   lastPlayheadAt: 0,
+  pictured: false,
   playheadUs: args.seek.atUs,
   playing: args.playing,
 });
@@ -166,6 +168,18 @@ export const tickPlaying = (
   if (next !== undefined && segment.endUs - state.playheadUs < 1_500_000) {
     frames.cue(next, next.inUs);
   }
+};
+
+export const cueStill = (state: PlaybackState, frames: Playback) => {
+  const [active] = segmentsAt(state.args.plan, state.playheadUs);
+
+  if (state.playing || active === undefined) {
+    return true;
+  }
+
+  frames.cue(active.segment, active.sourceUs);
+
+  return !state.pictured || frames.ready(active.segment);
 };
 
 export const EngineStage = Mount.makeStream(
@@ -278,16 +292,18 @@ export const EngineStage = Mount.makeStream(
 
         const draw = (now: number) => {
           const started = performance.now();
-          const [active] = segmentsAt(state.args.plan, state.playheadUs);
+          const fresh = cueStill(state, frames);
 
-          if (!state.playing && active !== undefined) {
-            frames.cue(active.segment, active.sourceUs);
+          state.dirty = false;
+
+          if (!fresh) {
+            return;
           }
 
           gl.renderAt(Math.round(state.playheadUs), frames);
+          state.pictured = true;
           state.drawn += 1;
           state.drawMs += performance.now() - started;
-          state.dirty = false;
 
           if (
             state.playing &&
