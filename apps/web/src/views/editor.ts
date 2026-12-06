@@ -53,6 +53,7 @@ import {
   ownLookEdit,
   splitAtPlayhead,
   splitResult,
+  trimAtPlayhead,
 } from "./timeline-model.js";
 import { timeline } from "./timeline.js";
 import { VersionsPanel } from "./versions-panel.js";
@@ -403,6 +404,8 @@ export const EditorNoDeps = EditorDef.make({
         shift: false,
       },
       { key: "s", message: EditorMessage.PressedSplit(), shift: false },
+      { key: "[", message: EditorMessage.PressedTrim({ side: "in" }) },
+      { key: "]", message: EditorMessage.PressedTrim({ side: "out" }) },
       { key: "Escape", message: EditorMessage.ClosedCutMenu() },
     ]),
   ],
@@ -418,7 +421,7 @@ export const EditorNoDeps = EditorDef.make({
         cutMenu: $.model.cutMenu === timelineClipId ? null : timelineClipId,
       }),
     ClosedCutMenu: ($) => $.evolve({ cutMenu: null }),
-    ClickedPlay: ($) => $.evolve({ playing: !$.model.playing }),
+    ClickedPlay: ($) => $.evolve({ notice: null, playing: !$.model.playing }),
     ClickedTrack: ($) => $.evolve({ cutMenu: null, selectedClip: null }),
     DraggedClip: ($, { x }) => draggedClip($.model, x),
     DismissedError: ($) => $.evolve({ error: null }),
@@ -459,6 +462,39 @@ export const EditorNoDeps = EditorDef.make({
           }).run(sent.run);
         },
       });
+    },
+    PressedTrim: ($, { side }) => {
+      const project = localProject($.model);
+
+      if (project === undefined) {
+        return $.model;
+      }
+
+      return Result.match(
+        trimAtPlayhead(
+          project,
+          $.model.server?.media ?? [],
+          $.model.playheadUs,
+          side
+        ),
+        {
+          onFailure: (message) => $.evolve({ notice: message }),
+          onSuccess: ({ edit, playheadUs }) => {
+            const sent = send($.model, $.props.projectId, edit);
+            const trimmed = { ...sent.model, notice: null };
+
+            return $.set(
+              playheadUs === $.model.playheadUs
+                ? trimmed
+                : {
+                    ...trimmed,
+                    playheadUs,
+                    seek: { atUs: playheadUs, serial: $.model.seek.serial + 1 },
+                  }
+            ).run(sent.run);
+          },
+        }
+      );
     },
     PressedUndo: ($) => {
       const sent = send($.model, $.props.projectId, Edits.Undo.make({}));
@@ -521,6 +557,7 @@ export const EditorNoDeps = EditorDef.make({
       }),
     ScrubbedTo: ($, { atUs }) =>
       $.evolve({
+        notice: null,
         playheadUs: atUs,
         seek: { atUs, serial: $.model.seek.serial + 1 },
       }),

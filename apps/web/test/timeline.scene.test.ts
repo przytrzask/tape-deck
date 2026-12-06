@@ -83,6 +83,9 @@ const clipButton = (position: number) =>
 
 const allClips = inLane(HtmlLocator.role("button", { name: /^Clip /u }));
 
+const timeOf = (position: number) =>
+  Locator.inside(clipButton(position), Locator.className("time"));
+
 const SOURCE = { durationUs: LENGTH_US, fps: 30 };
 
 const sent = (edit: EditValue) => sendCommand(projectId, edit);
@@ -111,21 +114,26 @@ describe("Timeline", () => {
           .fire(endOf(1), "pointermove", pointer(450))
           .fire(endOf(1), "pointermove", pointer(400))
           .expect(endOf(1))
-          .toHaveAttribute("aria-valuenow", String(8_000_000));
+          .toHaveAttribute("aria-valuenow", String(8_000_000))
+          .expect(HtmlLocator.role("status", { name: "Trim" }))
+          .toHaveText("IN 0:00.0OUT 0:08.0LEN 0:08.0");
 
         expect(s.pending).toHaveLength(0);
 
-        s.fire(endOf(1), "pointerup", pointer(400)).resolve(
-          sent(
-            Edits.TrimClip.make({
-              ...SOURCE,
-              inUs: 0,
-              outUs: LENGTH_US - (100 * 2 * LENGTH_US) / TRACK_PX,
-              timelineClipId: TimelineClipId.make("clip-1"),
-            })
-          ),
-          saved
-        );
+        s.fire(endOf(1), "pointerup", pointer(400))
+          .expect(HtmlLocator.role("status", { name: "Trim" }))
+          .toBeAbsent()
+          .resolve(
+            sent(
+              Edits.TrimClip.make({
+                ...SOURCE,
+                inUs: 0,
+                outUs: LENGTH_US - (100 * 2 * LENGTH_US) / TRACK_PX,
+                timelineClipId: TimelineClipId.make("clip-1"),
+              })
+            ),
+            saved
+          );
       })
   );
 
@@ -183,6 +191,63 @@ describe("Timeline", () => {
           )
           .resolve(SendEdit, saved);
       })
+  );
+
+  it.effect(
+    "[ and ] trim the clip under the playhead to it with one trimClip each, and [ keeps the frame under the playhead",
+    () =>
+      Effect.gen(function* trimsAtPlayhead() {
+        const s = yield* opened;
+        const playhead = HtmlLocator.role("slider", { name: "Playhead" });
+
+        s.type(playhead, "13000000")
+          .fireDocument("keydown", { key: "]" })
+          .expect(timeOf(2))
+          .toHaveText("0:00.0–0:03.0")
+          .type(playhead, "4000000")
+          .fireDocument("keydown", { key: "[" })
+          .expect(timeOf(1))
+          .toHaveText("0:04.0–0:10.0")
+          .expect(Locator.text("00:00 / 00:09"))
+          .toExist()
+          .resolve(
+            sent(
+              Edits.TrimClip.make({
+                ...SOURCE,
+                inUs: 0,
+                outUs: 3_000_000,
+                timelineClipId: TimelineClipId.make("clip-2"),
+              })
+            ),
+            saved
+          )
+          .resolve(
+            sent(
+              Edits.TrimClip.make({
+                ...SOURCE,
+                inUs: 4_000_000,
+                outUs: LENGTH_US,
+                timelineClipId: TimelineClipId.make("clip-1"),
+              })
+            ),
+            saved
+          );
+      })
+  );
+
+  it.effect("] on a clip's first frame sends nothing and says why", () =>
+    Effect.gen(function* trimsNothing() {
+      const s = yield* opened;
+
+      s.type(HtmlLocator.role("slider", { name: "Playhead" }), "10000000")
+        .fireDocument("keydown", { key: "]" })
+        .expect(
+          Locator.and(HtmlLocator.role("status"), Locator.text("FIRST FRAME"))
+        )
+        .toExist();
+
+      expect(s.pending).toHaveLength(0);
+    })
   );
 
   it.effect("Cmd+Z asks the host to undo and Shift+Cmd+Z to redo", () =>

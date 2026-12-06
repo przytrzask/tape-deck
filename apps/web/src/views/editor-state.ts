@@ -26,6 +26,8 @@ export const Drag = Schema.Struct({
 
 export type DragValue = typeof Drag.Type;
 
+export const TrimSide = Schema.Literals(["in", "out"]);
+
 export const EditorMessage = UiSchema.TaggedEnum({
   CancelledDrag: {},
   ChangedQuality: { quality: Quality },
@@ -45,6 +47,7 @@ export const EditorMessage = UiSchema.TaggedEnum({
   },
   PressedRedo: {},
   PressedSplit: {},
+  PressedTrim: { side: TrimSide },
   PressedUndo: {},
   ReleasedClip: { x: Schema.Finite },
   DismissedError: {},
@@ -84,6 +87,7 @@ export const EditorModel = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   filter: Schema.String,
   hover: Schema.NullOr(EffectId),
+  notice: Schema.NullOr(Schema.String),
   overlaySearch: Schema.String,
   overlaySerial: Schema.Int,
   pending: Schema.Array(Edit),
@@ -109,6 +113,7 @@ export const initialEditor: EditorModelValue = {
   error: null,
   filter: "",
   hover: null,
+  notice: null,
   overlaySearch: "",
   overlaySerial: 0,
   pending: [],

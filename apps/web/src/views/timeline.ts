@@ -55,20 +55,55 @@ const edge = (
   h: H,
   clip: TimelineClipValue,
   part: "in" | "out",
-  label: string
+  layout: { readonly dragging: boolean; readonly label: string }
 ) =>
   h.span
-    .class("edge", part)
+    .class("edge", part, layout.dragging && "drag")
     .attr("role", "slider")
+    .attr("title", `Drag to trim the ${part === "in" ? "start" : "end"}`)
     .attr(
       "aria-label",
-      `Trim the ${part === "in" ? "start" : "end"} of ${label}`
+      `Trim the ${part === "in" ? "start" : "end"} of ${layout.label}`
     )
     .attr("aria-valuenow", String(part === "in" ? clip.inUs : clip.outUs))
     .on("pointerdown", press(clip.id, part), CAPTURE)
     .on("pointermove", dragged)
     .on("pointerup", released)
-    .on("pointercancel", EditorMessage.CancelledDrag());
+    .on("pointercancel", EditorMessage.CancelledDrag())
+    .children(h.i.class("grip").attr("aria-hidden", "true"));
+
+const trimLabel = (
+  h: H,
+  clip: TimelineClipValue,
+  layout: {
+    readonly part: "in" | "out";
+    readonly spanUs: number;
+    readonly startUs: number;
+  }
+) => {
+  const atUs =
+    layout.part === "in"
+      ? layout.startUs
+      : layout.startUs + clip.outUs - clip.inUs;
+
+  const side = atUs > layout.spanUs / 2 ? "left" : "right";
+
+  return h.li
+    .key("trim-label")
+    .class("trim-label", side, layout.part)
+    .attr("role", "status")
+    .attr("aria-label", "Trim")
+    .style({ left: percent(atUs, layout.spanUs) })
+    .children(
+      h.span
+        .class(layout.part === "in" && "on")
+        .children(`IN ${clipTime(clip.inUs)}`),
+      h.span
+        .class(layout.part === "out" && "on")
+        .children(`OUT ${clipTime(clip.outUs)}`),
+      h.span.children(`LEN ${clipTime(clip.outUs - clip.inUs)}`)
+    );
+};
 
 const thumbnailOf = (
   media: readonly ClipMediaStateValue[],
@@ -85,6 +120,7 @@ const clipView = (
   h: H,
   clip: TimelineClipValue,
   layout: {
+    readonly dragging: "in" | "out" | null;
     readonly position: number;
     readonly selected: boolean;
     readonly spanUs: number;
@@ -98,7 +134,12 @@ const clipView = (
 
   return h.li
     .key(clip.id)
-    .class("tl-clip", layout.selected && "sel", own && "own")
+    .class(
+      "tl-clip",
+      layout.selected && "sel",
+      own && "own",
+      layout.dragging !== null && "trimming"
+    )
     .style({
       backgroundImage:
         layout.thumbnail === undefined ? "" : `url("${layout.thumbnail}")`,
@@ -106,7 +147,7 @@ const clipView = (
       width: percent(clip.outUs - clip.inUs, layout.spanUs),
     })
     .children(
-      edge(h, clip, "in", label),
+      edge(h, clip, "in", { dragging: layout.dragging === "in", label }),
       h.button
         .attr("type", "button")
         .class("body")
@@ -127,7 +168,7 @@ const clipView = (
             .children(`${clipTime(clip.inUs)}–${clipTime(clip.outUs)}`),
           own && h.i.class("tag").children("OWN LOOK")
         ),
-      edge(h, clip, "out", label)
+      edge(h, clip, "out", { dragging: layout.dragging === "out", label })
     );
 };
 
@@ -319,6 +360,26 @@ const toolbar = (
       .disabled(project.clips.length === 0)
       .on("click", EditorMessage.PressedSplit())
       .children("SPLIT AT PLAYHEAD · S"),
+    h.button
+      .attr("type", "button")
+      .attr("aria-keyshortcuts", "[")
+      .attr(
+        "title",
+        "Trim the start of the clip under the playhead to the playhead · ["
+      )
+      .disabled(project.clips.length === 0)
+      .on("click", EditorMessage.PressedTrim({ side: "in" }))
+      .children("[ TRIM START"),
+    h.button
+      .attr("type", "button")
+      .attr("aria-keyshortcuts", "]")
+      .attr(
+        "title",
+        "Trim the end of the clip under the playhead to the playhead · ]"
+      )
+      .disabled(project.clips.length === 0)
+      .on("click", EditorMessage.PressedTrim({ side: "out" }))
+      .children("TRIM END ]"),
     selected !== undefined &&
       h.button
         .attr("type", "button")
@@ -340,11 +401,31 @@ const toolbar = (
           })
         )
         .children("REMOVE CLIP"),
-    h.span
-      .class("hint grow")
-      .children("DRAG CLIP EDGES TO TRIM · DRAG CLIPS TO REORDER"),
+    model.notice === null
+      ? h.span
+          .class("hint grow")
+          .children("DRAG CLIP EDGES TO TRIM · DRAG CLIPS TO REORDER")
+      : h.span
+          .class("hint grow notice")
+          .attr("role", "status")
+          .children(model.notice),
     h.span.class("tc").children(timecode(clipStarts(project).durationUs))
   );
+};
+
+const trimming = (model: EditorModelValue, clip: TimelineClipValue) =>
+  model.drag !== null &&
+  model.drag.timelineClipId === clip.id &&
+  model.drag.part !== "body"
+    ? model.drag.part
+    : null;
+
+const trimmedClip = (model: EditorModelValue, project: ProjectValue) => {
+  const clip = project.clips.find((each) => trimming(model, each) !== null);
+
+  const part = clip === undefined ? null : trimming(model, clip);
+
+  return clip === undefined || part === null ? undefined : { clip, part };
 };
 
 export const timeline = (
@@ -356,6 +437,7 @@ export const timeline = (
   music: MusicPreviewValue | undefined
 ) => {
   const { durationUs, starts } = clipStarts(project);
+  const trimmed = trimmedClip(model, project);
 
   const spanUs = Math.max(
     1,
@@ -384,6 +466,7 @@ export const timeline = (
             .children(
               project.clips.map((clip, index) =>
                 clipView(h, clip, {
+                  dragging: trimming(model, clip),
                   position: index + 1,
                   selected: clip.id === model.selectedClip,
                   spanUs,
@@ -391,6 +474,12 @@ export const timeline = (
                   thumbnail: thumbnailOf(media, clip),
                 })
               ),
+              trimmed !== undefined &&
+                trimLabel(h, trimmed.clip, {
+                  part: trimmed.part,
+                  spanUs,
+                  startUs: starts.get(trimmed.clip.id) ?? 0,
+                }),
               project.clips.length === 0 &&
                 h.li
                   .class("hint empty")

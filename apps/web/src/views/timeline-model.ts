@@ -135,6 +135,74 @@ export const splitAtPlayhead = (
   });
 };
 
+export type TrimSideValue = "in" | "out";
+
+export interface TrimAtPlayhead {
+  readonly edit: EditValue;
+  readonly playheadUs: number;
+}
+
+const filmStartOf = (
+  project: ProjectValue,
+  media: readonly ClipMediaStateValue[],
+  timelineClipId: TimelineClipIdValue
+) =>
+  planProject(project, media).segments.find(
+    (segment) => segment.clipId === timelineClipId
+  )?.startUs;
+
+const unchanged = (project: ProjectValue, clip: TimelineClipValue): boolean => {
+  const after = project.clips.find((each) => each.id === clip.id);
+
+  return after?.inUs === clip.inUs && after.outUs === clip.outUs;
+};
+
+export const trimAtPlayhead = (
+  project: ProjectValue,
+  media: readonly ClipMediaStateValue[],
+  playheadUs: number,
+  side: TrimSideValue
+): Result.Result<TrimAtPlayhead, string> => {
+  const key = side === "in" ? "[" : "]";
+  const [active] = segmentsAt(planProject(project, media), playheadUs);
+
+  const clip =
+    active === undefined
+      ? undefined
+      : project.clips.find((each) => each.id === active.segment.clipId);
+
+  if (active === undefined || clip === undefined) {
+    return Result.fail(`${key} · NO CLIP UNDER THE PLAYHEAD`);
+  }
+
+  if (side === "out" && active.sourceUs <= clip.inUs) {
+    return Result.fail(`${key} · THE PLAYHEAD IS ON THE CLIP'S FIRST FRAME`);
+  }
+
+  const edit = Edits.TrimClip.make({
+    ...sourceFramesOf(media, clip),
+    inUs: side === "in" ? active.sourceUs : clip.inUs,
+    outUs: side === "out" ? active.sourceUs : clip.outUs,
+    timelineClipId: clip.id,
+  });
+
+  return Result.match(tryEdit(project, edit), {
+    onFailure: (failure) => Result.fail(failure.message),
+    onSuccess: (trimmed) =>
+      unchanged(trimmed, clip)
+        ? Result.fail(
+            `${key} · THE CLIP ALREADY ${side === "in" ? "STARTS" : "ENDS"} HERE`
+          )
+        : Result.succeed({
+            edit,
+            playheadUs:
+              side === "in"
+                ? (filmStartOf(trimmed, media, clip.id) ?? playheadUs)
+                : playheadUs,
+          }),
+  });
+};
+
 export const splitResult = (
   before: ProjectValue,
   after: ProjectValue

@@ -45,4 +45,28 @@ describe("timeline", () => {
     ).toHaveCount(0);
     await expect(scope).toContainText("OWN LOOK");
   });
+
+  test("] trims the end of the clip under the playhead to it", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    await screen.getByRole("textbox", "Film name").fill("Trim test");
+    await screen.getByRole("button", "NEW PROJECT").tap();
+    await expect(screen.getByRole("heading", "Trim test")).toBeVisible();
+
+    await screen
+      .getByRole("button", { exact: false, name: "fixture-trip" })
+      .tap();
+    await screen.getByRole("button", "Add DJI_20260114203205_0002_D.MP4").tap();
+
+    const lane = screen.getByRole("list", "Video lane");
+
+    await expect(lane.getByText("0:00.0–0:01.0")).toBeVisible();
+    await screen.getByRole("slider", "Playhead").fill("600000");
+    await browser.keyboard.press("]");
+    await expect(lane.getByText("0:00.0–0:00.6")).toBeVisible();
+    await expect(screen.getByText("r2 · SAVED")).toBeVisible();
+  });
 });
