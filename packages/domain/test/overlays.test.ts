@@ -4,6 +4,7 @@ import { Effect, Option, Result, Schema } from "effect";
 import {
   BRIGHT_OVERLAY,
   GREEN_SCREEN_SHARE,
+  OverlaySummary,
   blendHint,
   isGreenScreen,
 } from "../src/assets.js";
@@ -228,6 +229,23 @@ describe("KEY GREEN", () => {
       Effect.sync(() => {
         expect(isGreenScreen(share)).toBe(share >= GREEN_SCREEN_SHARE);
         expect(isGreenScreen()).toBe(false);
+      })
+  );
+
+  it.effect(
+    "an overlay listing from a server without KEY GREEN still decodes, as not a green screen",
+    () =>
+      Effect.gen(function* decodesOldListing() {
+        const summary = yield* Schema.decodeUnknownEffect(OverlaySummary)({
+          blend: "SCREEN",
+          folder: "Film Burns",
+          id: "Film Burns/Burn05.mov",
+          name: "Burn05.mov",
+          preview: "none",
+          transparent: false,
+        });
+
+        expect(summary.greenScreen).toBe(false);
       })
   );
 

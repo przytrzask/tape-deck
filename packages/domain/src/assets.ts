@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { BlendMode } from "./effects.js";
 import type { BlendModeValue } from "./effects.js";
@@ -14,7 +14,9 @@ export const OverlaySummary = Schema.Struct({
   folder: Schema.String.annotate({
     description: "The folder inside the asset folder that holds the video",
   }),
-  greenScreen: Schema.Boolean.annotate({
+  greenScreen: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(false))
+  ).annotate({
     description:
       "The video is a green-screen element (much of its thumbnail is screen green), made to be keyed. Set the layer's `key` param to 1 (KEY GREEN) and its `mode` to NORMAL (6), so the green turns transparent instead of washing the film green",
   }),
