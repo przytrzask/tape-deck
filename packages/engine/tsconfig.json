@@ -11,7 +11,9 @@
           "@effect/platform-node/NodeServices",
           "@effect/vitest",
           "effect/FileSystem",
-          "effect/Path"
+          "effect/Path",
+          "effect/process/ChildProcess",
+          "effect/process/ChildProcessSpawner"
         ]
       }
     ]

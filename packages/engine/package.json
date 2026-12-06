@@ -22,7 +22,7 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
     "check": "pnpm run typecheck",
-    "goldens": "node scripts/goldens.ts && oxfmt test/goldens/index.html",
+    "goldens": "node scripts/goldens.ts",
     "pretest": "test -n \"$TURBO_HASH\" || pnpm run --silent build"
   },
   "dependencies": {

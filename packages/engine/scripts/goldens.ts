@@ -1,5 +1,6 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Layer, Path } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { Harness } from "../test/support/harness.ts";
 import { encodePng } from "../test/support/png.ts";
@@ -109,9 +110,14 @@ const program = Effect.gen(function* writeGoldens() {
     yield* Effect.log(`Wrote ${golden.id} (${golden.origin})`);
   }
 
+  const sheetFile = path.join(outDir, "index.html");
   yield* fs.writeFileString(
-    path.join(outDir, "index.html"),
+    sheetFile,
     sheet(cases, harness.renderer, pocDir !== undefined)
+  );
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  yield* spawner.string(
+    ChildProcess.make("pnpm", ["exec", "oxfmt", sheetFile])
   );
   yield* Effect.log(`Goldens written to ${outDir} by ${harness.renderer}`);
 });
