@@ -2,6 +2,17 @@
 
 A live VHS effects rack for holiday films. Build a film from your own footage in the browser, or ask an agent to build one over MCP; both use the same actions on the same saved project.
 
+![The Tape Deck editor: effects rack on the left, the preview with a FLICKER title in the centre, the title panel on the right, and the VIDEO, TITLES and MUSIC lanes below](docs/screenshots/editor.jpg)
+
+Frames from _LAAX Short_, a 1-minute 4:3 film an agent made entirely over MCP (22 trimmed clips, the CAMCORDER '94 look, tape transitions, two titles and an ElleAzar track), exported on the host in 79 s:
+
+![Eight frames from the LAAX Short export: the LAAX 2026 title, a hotel window jump, a lift pylon, a skier in powder, two skiers, race gates, a beer, and the SEE YOU NEXT WINTER title, each with a camcorder date stamp](docs/screenshots/laax-short-frames.jpg)
+
+- **Rack:** 11 tape effects and 7 looks, per-film or per-clip, rendered by one time-driven WebGL2 engine, so preview, stills and export match frame for frame.
+- **Timeline:** trim, split, reorder, tape transitions (fade, tracking glitch, static), titles in five tape-style reveals, one music track and clip sound.
+- **Overlays:** every EZCO video overlay, with alpha, blend hints and KEY GREEN for green-screen elements.
+- **Agents:** every action is an MCP tool; `getStill` lets an agent look at its work, versions let it (and you) go back.
+
 Tape Deck started from [joelhooks/rat-stack](https://github.com/joelhooks/rat-stack) and keeps its fence: strict TypeScript with Effect diagnostics, Oxlint/Oxfmt, `@effect/vitest`, lefthook and the agent hook guard. Read [AGENTS.md](./AGENTS.md) before changing code and [VISION.md](./VISION.md) for intent.
 
 ## Run it
