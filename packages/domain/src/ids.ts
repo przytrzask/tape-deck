@@ -19,9 +19,11 @@ export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
     description: "Project revision; every saved edit adds one",
   });
 
-export const AssetId = Schema.String.check(Schema.isMinLength(1))
+export const AssetId = Schema.String.check(
+  Schema.isPattern(/^[^./\\][^/\\]*(?:\/[^./\\][^/\\]*)*$/u)
+)
   .pipe(Schema.brand("AssetId"))
   .annotate({
     description:
-      "An asset from the asset folder, for example an overlay video: `vhs-play08`",
+      "An asset: its path inside the asset folder, for example the overlay video `EZCO-Toolbox-23/VHS/EZCO-VHS-Play08.mp4`",
   });

@@ -24,6 +24,30 @@ export {
 
 export { listProjects } from "./handlers/projects.js";
 
+export {
+  addClip,
+  applyPreset,
+  createProject,
+  getProject,
+  overlaysOf,
+  removeClip,
+  setEffectParam,
+  setLook,
+  snapshotOf,
+  toggleEffect,
+} from "./handlers/edits.js";
+
+export { listOverlays } from "./handlers/assets.js";
+
+export { Assets, isOverlayVideo } from "./assets/assets.js";
+
+export { PROJECT_FILE, ProjectStore } from "./projects/project-store.js";
+
+export type {
+  ProjectEdit,
+  ProjectStoreError,
+} from "./projects/project-store.js";
+
 export { JobQueue } from "./jobs/job-queue.js";
 
 export type { JobError, JobWork } from "./jobs/job-queue.js";

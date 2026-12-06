@@ -31,7 +31,7 @@ export interface LookStep {
   readonly params?: Readonly<Record<string, number>>;
 }
 
-export const makeInstance = (
+export const instanceFromStep = (
   step: LookStep,
   uid: number
 ): EffectInstanceValue => ({
@@ -49,5 +49,5 @@ export const lookFromSteps = (
   steps: readonly LookStep[],
   firstUid = 1
 ): LookValue => ({
-  effects: steps.map((step, index) => makeInstance(step, firstUid + index)),
+  effects: steps.map((step, index) => instanceFromStep(step, firstUid + index)),
 });

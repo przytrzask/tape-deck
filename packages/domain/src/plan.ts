@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect";
 
 import { DEFAULT_STAMP_WALL_US } from "./datestamp.js";
+import { Look } from "./look.js";
 import type { LookValue } from "./look.js";
 
 export const Framing = Schema.Literals(["fill", "fit"]).annotate({
@@ -9,6 +10,27 @@ export const Framing = Schema.Literals(["fill", "fit"]).annotate({
 });
 
 export type FramingValue = typeof Framing.Type;
+
+export const SegmentSchema = Schema.Struct({
+  clipId: Schema.String,
+  endUs: Schema.Finite,
+  inUs: Schema.Finite,
+  index: Schema.Int,
+  look: Look,
+  source: Schema.String,
+  startUs: Schema.Finite,
+  wallStartUs: Schema.Finite,
+});
+
+export const FilmPlanSchema = Schema.Struct({
+  durationUs: Schema.Finite,
+  fps: Schema.Finite,
+  framing: Framing,
+  segments: Schema.Array(SegmentSchema),
+}).annotate({
+  description:
+    "The film as the engine plays it: segments in film time, each with its look",
+});
 
 export interface PlanClip {
   readonly id: string;

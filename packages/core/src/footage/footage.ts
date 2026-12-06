@@ -12,6 +12,7 @@ import {
 import type {
   CameraValue,
   ClipIdValue,
+  ClipMediaStateValue,
   ClipSummaryValue,
   ClockFixInput,
   JobValue,
@@ -120,6 +121,15 @@ const previewState = (ready: boolean, preparing: boolean) => {
 export class Footage extends Context.Service<
   Footage,
   {
+    readonly clipInfo: (
+      clipId: ClipIdValue
+    ) => Effect.Effect<
+      ClipInfoValue,
+      FootageUnavailable | ClipNotFound | ClipUnreadable | DataFolderFailed
+    >;
+    readonly media: (
+      clipIds: readonly ClipIdValue[]
+    ) => Effect.Effect<readonly ClipMediaStateValue[]>;
     readonly listClips: (trip: TripIdValue) => Effect.Effect<
       {
         readonly clips: readonly ClipSummaryValue[];
@@ -699,7 +709,87 @@ export class Footage extends Context.Service<
           return { fixes: next.fixes, trip };
         }).pipe((effect) => clockLock.withPermit(effect));
 
+      const clipInfo = (clipId: ClipIdValue) =>
+        findClip(clipId).pipe(Effect.map((found) => found.info));
+
+      const tripMedia = (trip: TripIdValue, files: readonly string[]) =>
+        Effect.gen(function* tripMediaEffect() {
+          const cached = yield* readCachedIndex(trip);
+
+          const clock = yield* readClock(trip).pipe(
+            Effect.orElseSucceed((): Pick<TripClockValue, "fixes"> => ({
+              fixes: [],
+            }))
+          );
+
+          const infos = cached.flatMap((entry) =>
+            entry.info === null ? [] : [entry.info]
+          );
+
+          const shifts = clockShifts(clock.fixes, infos);
+          const byFile = new Map(infos.map((info) => [info.file, info]));
+
+          return yield* Effect.forEach(
+            files,
+            (file) =>
+              Effect.gen(function* clipMedia() {
+                const clipId = clipIdOf(trip, file);
+                const ready = yield* previewReady(trip, file);
+                const preparing = yield* jobs.active("prepare", clipId);
+                const info = byFile.get(file);
+
+                const base: ClipMediaStateValue = {
+                  clipId,
+                  preview: previewState(ready, Option.isSome(preparing)),
+                };
+
+                const withUrl: ClipMediaStateValue = ready
+                  ? {
+                      ...base,
+                      previewUrl: paths.clipUrl(trip, file, PREVIEW_FILE),
+                    }
+                  : base;
+
+                const state: ClipMediaStateValue =
+                  info === undefined
+                    ? withUrl
+                    : {
+                        ...withUrl,
+                        takenAt: DateTime.makeUnsafe(
+                          Math.floor(
+                            (info.shotAtUs + (shifts.get(info.camera) ?? 0)) /
+                              1000
+                          )
+                        ),
+                      };
+
+                return state;
+              }),
+            { concurrency: 8 }
+          );
+        });
+
+      const media = (clipIds: readonly ClipIdValue[]) =>
+        Effect.gen(function* mediaEffect() {
+          const byTrip = new Map<TripIdValue, string[]>();
+
+          for (const clipId of new Set(clipIds)) {
+            const { file, trip } = clipParts(clipId);
+            byTrip.set(trip, [...(byTrip.get(trip) ?? []), file]);
+          }
+
+          const found = yield* Effect.forEach(
+            [...byTrip],
+            ([trip, files]) => tripMedia(trip, files),
+            { concurrency: 4 }
+          );
+
+          return found.flat();
+        });
+
       return Footage.of({
+        clipInfo,
+        media,
         listClips,
         listTrips,
         prepare,

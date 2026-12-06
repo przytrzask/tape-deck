@@ -15,6 +15,7 @@
   "dependencies": {
     "@tape-deck/capability": "workspace:*",
     "@tape-deck/domain": "workspace:*",
+    "@tape-deck/engine": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {

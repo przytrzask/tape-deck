@@ -66,6 +66,13 @@ const parameterizedReadBoundaries = new Map(
     "packages/core/src/footage/footage.ts": temporary(
       "<configured TAPEDECK_DATA_DIR and TAPEDECK_FOOTAGE_DIR>/**"
     ),
+    "packages/core/src/projects/project-store.ts": temporary(
+      "<configured TAPEDECK_DATA_DIR>/**"
+    ),
+    "packages/core/src/assets/assets.ts": temporary(
+      "<configured TAPEDECK_ASSETS_DIR and TAPEDECK_DATA_DIR>/**"
+    ),
+    "packages/core/test/project-store.test.ts": temporary(),
     "packages/media/src/testing/fixture-footage.ts": temporary(
       "<footage written by scripts/make-fixture-footage.sh>/**"
     ),

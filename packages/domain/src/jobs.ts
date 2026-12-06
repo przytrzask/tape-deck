@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { ClipId, PreviewState } from "./footage.js";
+import { ProjectId, Revision } from "./ids.js";
 
 export const JobId = Schema.String.check(Schema.isPattern(/^job-\d+$/u))
   .pipe(Schema.brand("JobId"))
@@ -11,9 +12,13 @@ export const JobId = Schema.String.check(Schema.isPattern(/^job-\d+$/u))
 
 export type JobIdValue = typeof JobId.Type;
 
-export const JobKind = Schema.Literals(["prepare", "thumbnails"]).annotate({
+export const JobKind = Schema.Literals([
+  "prepare",
+  "thumbnails",
+  "overlay",
+]).annotate({
   description:
-    "`prepare` makes a clip's preview copy; `thumbnails` makes the missing thumbnails of a trip. Each kind runs one job at a time",
+    "`prepare` makes a clip's preview copy; `thumbnails` makes the missing thumbnails of a trip; `overlay` makes an overlay video's preview copy. Each kind runs one job at a time",
 });
 
 export type JobKindValue = typeof JobKind.Type;
@@ -39,7 +44,7 @@ export const Job = Schema.Struct({
   ).annotate({ description: "From 0 to 1" }),
   state: JobState,
   subject: Schema.String.annotate({
-    description: "What the job works on: a clip id or a trip id",
+    description: "What the job works on: a clip id, a trip id or an asset id",
   }),
 });
 
@@ -54,8 +59,18 @@ export const ClipPreview = Schema.Struct({
 
 export const JobProgress = Schema.TaggedStruct("JobProgress", { job: Job });
 
-export const ServerEvent = Schema.Union([JobProgress]).annotate({
-  description: "One message on `GET /events` (server-sent events)",
+export const ProjectChanged = Schema.TaggedStruct("ProjectChanged", {
+  projectId: ProjectId,
+  revision: Revision,
+}).annotate({
+  description:
+    "A project was saved at a new revision. Clients that hold an older revision fetch it with getProject",
 });
+
+export const ServerEvent = Schema.Union([JobProgress, ProjectChanged]).annotate(
+  {
+    description: "One message on `GET /events` (server-sent events)",
+  }
+);
 
 export type ServerEventValue = typeof ServerEvent.Type;

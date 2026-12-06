@@ -1,3 +1,14 @@
+import { listOverlays } from "./handlers/assets.js";
+import {
+  addClip,
+  applyPreset,
+  createProject,
+  getProject,
+  removeClip,
+  setEffectParam,
+  setLook,
+  toggleEffect,
+} from "./handlers/edits.js";
 import {
   cancelJob,
   getClipThumbnails,
@@ -18,4 +29,13 @@ export const capabilities = [
   prepareClip,
   getJob,
   cancelJob,
+  createProject,
+  getProject,
+  addClip,
+  removeClip,
+  setLook,
+  toggleEffect,
+  setEffectParam,
+  applyPreset,
+  listOverlays,
 ] as const;

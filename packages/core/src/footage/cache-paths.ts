@@ -11,6 +11,10 @@ export interface CachePaths {
   readonly clipUrl: (trip: string, file: string, name: string) => string;
   readonly clockFile: (trip: string) => string;
   readonly mediaRoot: string;
+  readonly overlayDir: (assetId: string) => string;
+  readonly overlayUrl: (assetId: string, name: string) => string;
+  readonly projectDir: (projectId: string) => string;
+  readonly projectsRoot: string;
   readonly tripIndex: (trip: string) => string;
 }
 
@@ -23,6 +27,12 @@ export const cachePaths = (path: Path.Path, dataDir: string): CachePaths => {
       `${MEDIA_PREFIX}/clips/${encodeURIComponent(trip)}/${encodeURIComponent(file)}/${name}`,
     clockFile: (trip) => path.join(dataDir, "trips", `${trip}.json`),
     mediaRoot,
+    overlayDir: (assetId) =>
+      path.join(mediaRoot, "overlays", ...assetId.split("/")),
+    overlayUrl: (assetId, name) =>
+      `${MEDIA_PREFIX}/overlays/${assetId.split("/").map(encodeURIComponent).join("/")}/${name}`,
+    projectDir: (projectId) => path.join(dataDir, "projects", projectId),
+    projectsRoot: path.join(dataDir, "projects"),
     tripIndex: (trip) => path.join(dataDir, "cache", "trips", `${trip}.json`),
   };
 };

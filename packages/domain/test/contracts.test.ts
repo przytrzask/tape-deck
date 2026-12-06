@@ -3,6 +3,9 @@ import { Effect, Schema } from "effect";
 
 import {
   contracts,
+  getProjectContract,
+  setLookContract,
+  toggleEffectContract,
   getJobContract,
   listClipsContract,
   listProjectsContract,
@@ -60,4 +63,7 @@ describe("contracts", () => {
   wireProperty("setClockFix input", setClockFixContract.input);
   wireProperty("prepareClip output", prepareClipContract.output);
   wireProperty("getJob output", getJobContract.output);
+  wireProperty("getProject output", getProjectContract.output);
+  wireProperty("setLook input", setLookContract.input);
+  wireProperty("toggleEffect input", toggleEffectContract.input);
 });

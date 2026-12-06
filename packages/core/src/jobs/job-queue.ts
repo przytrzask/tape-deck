@@ -41,7 +41,7 @@ interface Created {
   readonly job: JobValue;
 }
 
-const KINDS: readonly JobKindValue[] = ["prepare", "thumbnails"];
+const KINDS: readonly JobKindValue[] = ["prepare", "thumbnails", "overlay"];
 
 const KEEP_FINISHED = 200;
 

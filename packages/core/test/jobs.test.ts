@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { JobId } from "@tape-deck/domain";
+import { JobId, JobProgress } from "@tape-deck/domain";
 import type { JobValue } from "@tape-deck/domain";
 import { preparePreview } from "@tape-deck/media";
 import { makeFakeSpawner } from "@tape-deck/media/testing";
@@ -64,6 +64,7 @@ const watch = Effect.gen(function* watchJobs() {
   const seen = yield* Ref.make<readonly JobValue[]>([]);
 
   yield* stream.pipe(
+    Stream.filter(Schema.is(JobProgress)),
     Stream.runForEach((event) =>
       Ref.update(seen, (all) => [...all, event.job])
     ),
