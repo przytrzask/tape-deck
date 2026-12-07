@@ -4,9 +4,9 @@ A live VHS effects rack for holiday films. Build a film from your own footage in
 
 ![The Tape Deck editor: effects rack on the left, the preview with a FLICKER title in the centre, the title panel on the right, and the VIDEO, TITLES and MUSIC lanes below](docs/screenshots/editor.jpg)
 
-Frames from _LAAX Short_, a 1-minute 4:3 film an agent made entirely over MCP (22 trimmed clips, the CAMCORDER '94 look, tape transitions, two titles and an ElleAzar track), exported on the host in 79 s:
+Frames from a demo film built entirely over MCP (10 trimmed clips in 4:3, the CAMCORDER '94 look, tape transitions, two titles and an ElleAzar track):
 
-![Eight frames from the LAAX Short export: the LAAX 2026 title, a hotel window jump, a lift pylon, a skier in powder, two skiers, race gates, a beer, and the SEE YOU NEXT WINTER title, each with a camcorder date stamp](docs/screenshots/laax-short-frames.jpg)
+![Eight frames from the demo film: the LAAX 2026 title over a chairlift through pine trees, a lift pylon, snowy peaks, a ridge under a cable, a chairlift tower among trees, a cable car, a chairlift on a blue sky, and the SEE YOU NEXT WINTER title over a summit, each with a camcorder date stamp](docs/screenshots/demo-frames.jpg)
 
 - **Rack:** 11 tape effects and 7 looks, per-film or per-clip, rendered by one time-driven WebGL2 engine, so preview, stills and export match frame for frame.
 - **Timeline:** trim, split, reorder, tape transitions (fade, tracking glitch, static), titles in five tape-style reveals, one music track and clip sound.
