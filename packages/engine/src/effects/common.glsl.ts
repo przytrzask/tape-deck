@@ -11,6 +11,12 @@ uniform sampler2D u_prev;
 uniform sampler2D u_aux;
 uniform vec2 u_res;
 uniform float u_time;
+uniform float u_frame;
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec2 h22(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+float px1080(float px){ return px * u_res.y / 1080.; }
+vec3 src(vec2 p){ return (p.x < 0. || p.x > 1. || p.y < 0. || p.y > 1.) ? vec3(0.) : texture(u_tex, vec2(p.x, 1. - p.y)).rgb; }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(float x){ float i = floor(x), f = fract(x); return mix(hash(vec2(i, 0.)), hash(vec2(i + 1., 0.)), smoothstep(0., 1., f)); }
 float luma(vec3 c){ return dot(c, vec3(.299, .587, .114)); }

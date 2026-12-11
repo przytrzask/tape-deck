@@ -80,7 +80,9 @@ describe.skipIf(!GPU_TESTS)("ExportFrames", () => {
           })
       );
 
-      for (const golden of GOLDEN_CASES) {
+      for (const golden of GOLDEN_CASES.filter(
+        (one) => one.cutFrame === undefined
+      )) {
         test.effect(
           `${golden.label} matches its engine goldens at frames ${FIXTURE.frames.join(", ")} better than the frames next to them`,
           () =>

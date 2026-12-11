@@ -1,4 +1,4 @@
-import type { LookStep } from "@tape-deck/domain";
+import type { EffectIdValue, LookStep } from "@tape-deck/domain";
 
 import { EFFECTS, PRESETS, effectNumber } from "../../src/effects/index.ts";
 
@@ -22,6 +22,8 @@ export const POC_GOLDEN_EFFECTS: readonly string[] = [
 ];
 
 export interface GoldenCase {
+  readonly cutFrame?: number;
+  readonly frames?: readonly number[];
   readonly id: string;
   readonly label: string;
   readonly origin: "engine" | "poc";
@@ -34,8 +36,22 @@ const slug = (name: string) =>
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-|-$/gu, "");
 
+const CLIP_START = { cutFrame: 40, frames: [0, 2, 6, 45, 90] } as const;
+
+const TIMING: Partial<
+  Record<EffectIdValue, Pick<GoldenCase, "cutFrame" | "frames">>
+> = {
+  degauss: CLIP_START,
+  "light-leak": { frames: [0, 30, 33, 45, 90] },
+  "switch-on": CLIP_START,
+};
+
+export const caseFrames = (golden: GoldenCase): readonly number[] =>
+  golden.frames ?? FIXTURE.frames;
+
 export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...EFFECTS.map((effect): GoldenCase => ({
+    ...TIMING[effect.id],
     id: `effect-${effect.id}`,
     label: `${effectNumber(effect.id)} ${effect.name}`,
     origin: POC_GOLDEN_EFFECTS.includes(effect.id) ? "poc" : "engine",

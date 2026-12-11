@@ -22,25 +22,35 @@ import {
 import { readCanvas } from "./read-canvas.ts";
 
 export interface RenderSpec {
+  readonly cutFrame?: number;
   readonly frames: readonly number[];
   readonly steps: readonly LookStep[];
 }
 
+const fixtureClip = (id: string, fromFrame: number, toFrame: number) => ({
+  id,
+  inUs: frameTimeUs(FIXTURE.fps, fromFrame),
+  look: Option.none(),
+  outUs: frameTimeUs(FIXTURE.fps, toFrame),
+  source: "fixture/clip.mp4",
+});
+
+const fixtureClips = (cutFrame: number | undefined) =>
+  cutFrame === undefined
+    ? [fixtureClip("fixture", 0, FIXTURE.lengthFrames)]
+    : [
+        fixtureClip("first", 0, cutFrame),
+        fixtureClip("second", cutFrame, FIXTURE.lengthFrames),
+      ];
+
 const fixturePlan = (
   steps: readonly LookStep[],
-  titles: readonly TitleValue[] = []
+  titles: readonly TitleValue[] = [],
+  cutFrame?: number
 ) =>
   planFilm(
     {
-      clips: [
-        {
-          id: "fixture",
-          inUs: 0,
-          look: Option.none(),
-          outUs: frameTimeUs(FIXTURE.fps, FIXTURE.lengthFrames),
-          source: "fixture/clip.mp4",
-        },
-      ],
+      clips: fixtureClips(cutFrame),
       fps: FIXTURE.fps,
       aspect: "16:9",
       framing: "fill",
@@ -117,7 +127,7 @@ const shoot = (plan: ReturnType<typeof planFilm>, times: readonly number[]) => {
 
 const render = (spec: RenderSpec) =>
   shoot(
-    fixturePlan(spec.steps),
+    fixturePlan(spec.steps, [], spec.cutFrame),
     spec.frames.map((frame) => frameTimeUs(FIXTURE.fps, frame))
   );
 

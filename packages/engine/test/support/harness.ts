@@ -13,6 +13,7 @@ export interface LookStepSpec {
 }
 
 export interface RenderSpec {
+  readonly cutFrame?: number | undefined;
   readonly frames: readonly number[];
   readonly steps: readonly LookStepSpec[];
 }
@@ -37,6 +38,8 @@ export interface TitleSpec {
 
 export const CaseList = Schema.Array(
   Schema.Struct({
+    cutFrame: Schema.optional(Schema.Int),
+    frames: Schema.optional(Schema.Array(Schema.Int)),
     id: Schema.String,
     label: Schema.String,
     origin: Schema.Literals(["engine", "poc"]),
