@@ -8,13 +8,13 @@ import {
   greenScreenCard,
 } from "../src/frames.ts";
 import {
-  FIXTURE,
   GOLDEN_CASES,
   TITLE_CASES,
   TITLE_FIXTURE,
   TITLE_PROGRESS,
   TRANSITION_CASES,
   TRANSITION_PROGRESS,
+  caseFrames,
   goldenFile,
   titleFile,
   titleTimeUs,
@@ -114,19 +114,21 @@ describe.skipIf(!GPU_TESTS)("engine pixel goldens", () => {
 
       for (const golden of GOLDEN_CASES) {
         test.effect(
-          `${golden.label} matches its ${golden.origin === "poc" ? "POC" : "engine"} goldens at frames ${FIXTURE.frames.join(", ")}`,
+          `${golden.label} matches its ${golden.origin === "poc" ? "POC" : "engine"} goldens at frames ${caseFrames(golden).join(", ")}`,
           () =>
             Effect.gen(function* matchesGoldens() {
               const harness = yield* Harness;
               const fs = yield* FileSystem.FileSystem;
               const path = yield* Path.Path;
+              const frames = caseFrames(golden);
 
               const shots = yield* harness.render({
-                frames: FIXTURE.frames,
+                cutFrame: golden.cutFrame,
+                frames,
                 steps: golden.steps,
               });
 
-              for (const [index, frame] of FIXTURE.frames.entries()) {
+              for (const [index, frame] of frames.entries()) {
                 const expected = decodePng(
                   yield* fs.readFile(
                     path.join(

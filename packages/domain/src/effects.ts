@@ -12,6 +12,16 @@ export const EFFECT_IDS = [
   "camcorder",
   "datestamp",
   "overlay",
+  "static",
+  "hook",
+  "h-hold",
+  "digital-glitch",
+  "bare-raster",
+  "degauss",
+  "switch-on",
+  "lens-finish",
+  "rgb-split",
+  "light-leak",
 ] as const;
 
 export const EffectId = Schema.Literals(EFFECT_IDS).annotate({
@@ -86,9 +96,15 @@ const select = (
   value = 0
 ): SelectParam => ({ key, label, options, type: "select", value });
 
+const ENVELOPE_TIMING = ["CLIP START", "REPEAT"] as const;
+
 export const EFFECT_PARAMS: Readonly<
   Record<EffectIdValue, readonly ParamSpec[]>
 > = {
+  "bare-raster": [
+    range("raster", "BRIGHTNESS", [0, 1, 0.01], 0.3),
+    select("picture", "SHOW PICTURE", ["OFF", "ON"], 1),
+  ],
   camcorder: [
     range("sat", "SATURATION", [0, 2, 0.01], 1.1),
     range("warm", "WARMTH", [-1, 1, 0.01], 0.35),
@@ -110,6 +126,15 @@ export const EFFECT_PARAMS: Readonly<
     range("size", "SIZE", [0.5, 2, 0.05], 1),
     range("opacity", "OPACITY", [0, 1, 0.01], 0.9),
   ],
+  degauss: [
+    range("coil", "COIL", [0, 1, 0.01], 0.45),
+    range("len", "SETTLE (FRAMES)", [4, 60, 1], 12),
+    select("when", "WHEN", ENVELOPE_TIMING),
+  ],
+  "digital-glitch": [
+    range("amount", "AMOUNT", [0, 1, 0.01], 0.5),
+    range("step", "HOLD (FRAMES)", [1, 8, 1], 2),
+  ],
   dither: [
     range("pixel", "PIXEL SIZE", [1, 10, 1], 2),
     range("levels", "LEVELS", [2, 8, 1], 4),
@@ -120,9 +145,24 @@ export const EFFECT_PARAMS: Readonly<
     range("split", "RGB SPLIT (PX)", [0, 16, 0.5], 3),
     range("drift", "TRAIL DRIFT (PX)", [-8, 8, 0.5], 1.5),
   ],
+  "h-hold": [range("slip", "SLIP", [-0.6, 0.6, 0.005], 0.18)],
   "head-switch": [
     range("height", "HEIGHT", [0, 1, 0.01], 0.35),
     range("strength", "STRENGTH", [0, 1, 0.01], 0.7),
+  ],
+  hook: [
+    range("bend", "BEND", [-0.3, 0.3, 0.005], 0.08),
+    range("at", "TOP EDGE AT", [0, 0.9, 0.01], 0.3),
+  ],
+  "lens-finish": [
+    range("distort", "DISTORTION", [0, 0.5, 0.005], 0.14),
+    range("ca", "COLOUR FRINGES", [0, 0.2, 0.001], 0.019),
+    range("vignette", "VIGNETTE", [0, 3, 0.05], 1.1),
+    range("grain", "GRAIN", [0, 0.4, 0.005], 0.06),
+  ],
+  "light-leak": [
+    range("amount", "AMOUNT", [0, 1, 0.01], 0.8),
+    select("rhythm", "RHYTHM", ["FLASH", "HELD"]),
   ],
   "line-jitter": [
     range("amount", "AMOUNT (PX)", [0, 40, 0.5], 6),
@@ -140,12 +180,19 @@ export const EFFECT_PARAMS: Readonly<
     range("softness", "KEY SOFTNESS", [0, 0.5, 0.01], 0.08, "key"),
     range("spill", "SPILL CLEANUP", [0, 0.5, 0.01], 0.1, "key"),
   ],
+  "rgb-split": [range("amount", "ABERRATION", [0, 0.05, 0.001], 0.013)],
   "scan-processor": [
     range("spacing", "LINE SPACING", [2, 24, 1], 6),
     range("amp", "DISPLACEMENT", [0, 160, 1], 40),
     range("thick", "LINE WIDTH", [0.3, 4, 0.1], 1.1),
     range("tint", "PHOSPHOR TINT", [0, 1, 0.01], 0.6),
     range("mix", "MIX", [0, 1, 0.01], 1),
+  ],
+  static: [range("amount", "AMOUNT", [0, 1, 0.01], 0.6)],
+  "switch-on": [
+    range("slow", "SLOWER", [1, 8, 0.25], 1),
+    range("raster", "RASTER GLOW", [0, 2, 0.05], 1),
+    select("when", "WHEN", ENVELOPE_TIMING),
   ],
   tracking: [
     range("strength", "BAND STRENGTH", [0, 1, 0.01], 0.5),

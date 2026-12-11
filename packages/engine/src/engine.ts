@@ -17,7 +17,12 @@ import type {
 import { Option } from "effect";
 
 import { COMMON, COPY, EFFECTS_BY_ID, SOURCE, VERT } from "./effects/index.js";
-import type { EffectDef, Pass } from "./effects/index.js";
+import type {
+  EffectDef,
+  EnvelopeTime,
+  Pass,
+  Uniforms,
+} from "./effects/index.js";
 import { EngineFailed } from "./errors.js";
 import type { FrameSource } from "./frames.js";
 import { ghostDepth, ghostWindowStart } from "./history.js";
@@ -60,8 +65,6 @@ interface GhostState {
   offset: number;
   signature: string;
 }
-
-type Uniforms = Readonly<Record<string, number>>;
 
 const sourceScale = (
   sourceAspect: number,
@@ -109,6 +112,16 @@ const paramUniforms = (effect: EffectDef, instance: EffectInstanceValue) => {
   }
 
   return uniforms;
+};
+
+const envelopeTime = (fps: number, moment: Moment): EnvelopeTime => {
+  const frame = frameIndexAt(fps, moment.tUs);
+
+  return {
+    clipFrame: Math.max(0, frame - frameIndexAt(fps, moment.segment.startUs)),
+    fps,
+    frame,
+  };
 };
 
 const paramOf = (
@@ -449,7 +462,15 @@ class GlEngine implements Engine {
       }
 
       const effect = EFFECTS_BY_ID[instance.effectId];
-      const uniforms = paramUniforms(effect, instance);
+      const params = paramUniforms(effect, instance);
+
+      const uniforms =
+        effect.envelope === undefined
+          ? params
+          : {
+              ...params,
+              ...effect.envelope(envelopeTime(plan?.fps ?? 30, moment), params),
+            };
 
       const out = advance();
 
@@ -887,6 +908,10 @@ class GlEngine implements Engine {
       this.#canvas.height
     );
     gl.uniform1f(this.#location(program, "u_time"), moment.tUs / 1_000_000);
+    gl.uniform1f(
+      this.#location(program, "u_frame"),
+      frameIndexAt(this.#plan?.fps ?? 30, moment.tUs)
+    );
 
     for (const [name, value] of Object.entries(uniforms)) {
       gl.uniform1f(this.#location(program, name), value);

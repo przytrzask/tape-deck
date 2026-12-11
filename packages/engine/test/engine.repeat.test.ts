@@ -27,6 +27,7 @@ describe.skipIf(!GPU_TESTS)("engine repeatability", () => {
 
             const [first, second, afterSeeking] = yield* harness
               .render({
+                cutFrame: golden.cutFrame,
                 frames: [45, 45, 90, 12, 45],
                 steps: golden.steps,
               })
@@ -98,6 +99,33 @@ describe.skipIf(!GPU_TESTS)("engine repeatability", () => {
           atCut?.data.every((value, index) => index % 4 === 3 || value === 0)
         ).toBe(true);
       })
+    );
+
+    test.effect(
+      "DIGITAL GLITCH holds each pattern for HOLD frames, then draws a new one",
+      () =>
+        Effect.gen(function* holdsSeed() {
+          const harness = yield* Harness;
+          const field = { effectId: "bare-raster", params: { picture: 0 } };
+
+          const [plain] = yield* harness.render({
+            frames: [45],
+            steps: [field],
+          });
+
+          const shots = yield* harness.render({
+            frames: [45, 46, 47, 48],
+            steps: [
+              field,
+              { effectId: "digital-glitch", params: { amount: 1, step: 3 } },
+            ],
+          });
+
+          expect(identical(shots[0], plain)).toBe(false);
+          expect(identical(shots[0], shots[1])).toBe(true);
+          expect(identical(shots[1], shots[2])).toBe(true);
+          expect(identical(shots[2], shots[3])).toBe(false);
+        })
     );
 
     test.effect("CHROMA GHOST leaves a trail of earlier frames", () =>

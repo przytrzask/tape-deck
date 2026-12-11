@@ -29,8 +29,22 @@ const pocArgument = () => {
   return at === -1 ? undefined : process.argv[at + 1];
 };
 
+const framesOf = (golden: {
+  readonly frames?: readonly number[] | undefined;
+}): readonly number[] => golden.frames ?? FRAMES;
+
+const timingNote = (row: {
+  readonly cutFrame?: number | undefined;
+  readonly frames?: readonly number[] | undefined;
+}) =>
+  row.frames === undefined
+    ? ""
+    : ` · frames ${row.frames.join(", ")}${row.cutFrame === undefined ? "" : `, a cut at frame ${row.cutFrame}`}`;
+
 const sheet = (
   rows: readonly {
+    readonly cutFrame?: number | undefined;
+    readonly frames?: readonly number[] | undefined;
     readonly id: string;
     readonly label: string;
     readonly origin: string;
@@ -40,9 +54,9 @@ const sheet = (
 ) => {
   const cells = rows
     .map((row) => {
-      const goldens = FRAMES.map(
-        (frame) => `<td><img src="${fileFor(row.id, frame)}"></td>`
-      ).join("");
+      const goldens = framesOf(row)
+        .map((frame) => `<td><img src="${fileFor(row.id, frame)}"></td>`)
+        .join("");
 
       const pocFile =
         row.origin === "poc"
@@ -51,7 +65,7 @@ const sheet = (
 
       const poc = withPoc ? `<td><img src="${pocFile}"></td>` : "";
 
-      return `<tr><th>${row.label}<small>${row.origin === "poc" ? "golden from the POC engine" : "golden from the new engine"}</small></th>${goldens}${poc}</tr>`;
+      return `<tr><th>${row.label}<small>${row.origin === "poc" ? "golden from the POC engine" : "golden from the new engine"}${timingNote(row)}</small></th>${goldens}${poc}</tr>`;
     })
     .join("\n");
 
@@ -66,7 +80,7 @@ td { padding: 4px; }
 img { display: block; width: 320px; border-radius: 4px; }
 thead th { color: #fff; }
 </style>
-<p>Rendered by ${renderer}. Each row: the goldens at frames ${FRAMES.join(", ")}${withPoc ? `, then the POC engine at frame ${SHEET_FRAME} on the same fixture (CHROMA GHOST trails in the POC come from its own feedback loop)` : ""}.</p>
+<p>Rendered by ${renderer}. Each row: the goldens at frames ${FRAMES.join(", ")}, or at the frames its label names${withPoc ? `, then the POC engine at frame ${SHEET_FRAME} on the same fixture (CHROMA GHOST trails in the POC come from its own feedback loop)` : ""}.</p>
 <table>
 <thead><tr><th>LOOK</th>${FRAMES.map((frame) => `<th>FRAME ${frame}</th>`).join("")}${withPoc ? "<th>POC</th>" : ""}</tr></thead>
 ${cells}
@@ -110,7 +124,13 @@ const program = Effect.gen(function* writeGoldens() {
         `Kept ${golden.id}: its goldens come from the POC engine. Pass --poc <vhs-memories/app> to rewrite them.`
       );
     } else {
-      const spec = { frames: FRAMES, steps: golden.steps };
+      const frames = framesOf(golden);
+
+      const spec = {
+        cutFrame: golden.cutFrame,
+        frames,
+        steps: golden.steps,
+      };
 
       const shots =
         golden.origin === "poc"
@@ -119,7 +139,7 @@ const program = Effect.gen(function* writeGoldens() {
 
       for (const [index, shot] of shots.entries()) {
         yield* fs.writeFile(
-          path.join(outDir, fileFor(golden.id, FRAMES[index] ?? 0)),
+          path.join(outDir, fileFor(golden.id, frames[index] ?? 0)),
           encodePng(shot)
         );
       }
